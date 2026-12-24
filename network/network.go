@@ -52,6 +52,10 @@ type Message struct {
 	Version  string
 	ShellPID string
 	Workdir  string
+	// Error marks a payload that is an error message rather than a result.
+	// It rides on the usual message type so that older clients, which do not
+	// know the flag, keep handling the payload as they always did.
+	Error bool
 }
 
 var log *llog.Logger
@@ -143,6 +147,10 @@ func ClientMode() error {
 		log.Info.Println("Server runs different bashistdb version from client:", reply.Version)
 	}
 
+	if reply.Error {
+		return errors.New(string(reply.Payload))
+	}
+
 	switch reply.Type {
 	case RESULT:
 		fmt.Println(string(reply.Payload))
@@ -172,22 +180,25 @@ func handleConn(conn net.Conn) {
 		log.Info.Println("Client runs different bashistdb version from server:", msg.Version)
 	}
 
+	// An error is reported as such, so that clients fail instead of printing it as a result.
 	var result []byte
+	failed := false
 	switch msg.Type {
 	case HISTORY:
 		r := bufio.NewReader(bytes.NewReader(msg.Payload))
 		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir)
 		if err != nil {
-			result = []byte(err.Error())
+			log.Info.Println("ERROR:", err.Error())
+			result, failed = []byte(err.Error()), true
 		} else {
+			log.Info.Println("Client sent history: ", res)
 			result = []byte(res)
 		}
-		log.Info.Println("Client sent history: ", res)
 	case QUERY:
 		result, err = db.RunQuery(msg.QParams)
 		if err != nil {
 			log.Info.Println("ERROR:", err.Error())
-			result = []byte(err.Error())
+			result, failed = []byte(err.Error()), true
 		}
 		log.Info.Printf("Client sent %s query for '%s' as '%s'@'%s', '%s' format.\n",
 			msg.Type, msg.QParams.User, msg.QParams.Host, msg.QParams.Command, msg.QParams.Format)
@@ -200,6 +211,7 @@ func handleConn(conn net.Conn) {
 	if msg.Type == HISTORY {
 		reply.Type = LOGINFO
 	}
+	reply.Error = failed
 	if err := encryptDispatch(conn, reply); err != nil {
 		log.Println(err)
 	}

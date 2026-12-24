@@ -1,0 +1,98 @@
+package network
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"net"
+	"os"
+	"testing"
+
+	conf "github.com/andmarios/bashistdb/configuration"
+	"github.com/andmarios/bashistdb/database"
+)
+
+// setServerDB gives handleConn a database and the shared key of the protocol.
+func setServerDB(t *testing.T) {
+	t.Helper()
+	var err error
+	db, err = database.NewWithPath(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	conf.Key = []byte("test-key")
+}
+
+// startServer accepts a single connection on a loopback listener and handles
+// it the way ServerMode does.
+func startServer(t *testing.T) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	conf.Address = l.Addr().String()
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		handleConn(conn)
+	}()
+}
+
+// clientStdout runs ClientMode with os.Stdout replaced by a pipe and returns
+// what it printed along with its error.
+func clientStdout(t *testing.T, f func() error) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	err = f()
+	w.Close()
+	os.Stdout = stdout
+	out, _ := io.ReadAll(r)
+	return string(out), err
+}
+
+func TestClientReportsServerError(t *testing.T) {
+	setServerDB(t)
+	startServer(t)
+	conf.Operation = conf.OP_QUERY
+	// Asking for a row that doesn't exist makes the server's query fail.
+	conf.QParams = conf.QueryParams{Type: conf.QUERY_ROW, Kappa: 99999, User: "%", Host: "%", Command: "%%"}
+
+	out, err := clientStdout(t, ClientMode)
+
+	const want = "sql: no rows in result set"
+	if err == nil || err.Error() != want {
+		t.Errorf("client should fail with the server's error %q, got: %v", want, err)
+	}
+	if out != "" {
+		t.Errorf("a failed query should print nothing to stdout, got: %q", out)
+	}
+}
+
+func TestClientPrintsServerResult(t *testing.T) {
+	setServerDB(t)
+	history := bufio.NewReader(bytes.NewReader([]byte("  1  2015-10-12T12:00:00+0000 ls\n")))
+	if _, err := db.AddFromBuffer(history, "user", "host", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	startServer(t)
+	conf.Operation = conf.OP_QUERY
+	conf.QParams = conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: 5, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE}
+
+	out, err := clientStdout(t, ClientMode)
+	if err != nil {
+		t.Fatalf("client should succeed, got: %v", err)
+	}
+	if out != "1 ls\n" {
+		t.Errorf("client should print the server's result.\nWanted: %q\nGot   : %q", "1 ls\n", out)
+	}
+}
