@@ -271,6 +271,19 @@ func TestParse(t *testing.T) {
 
 }
 
+func TestServerModeLogsInfoByDefault(t *testing.T) {
+	resetFlags("cmd", "-s")
+	if err := parse(); err != nil {
+		t.Fatal(err)
+	}
+	if verbosity != 1 {
+		t.Errorf("server mode should raise verbosity to 1, got %d", verbosity)
+	}
+	if Log.Info.Writer() != os.Stderr {
+		t.Error("server mode should log at info level unless asked to be quiet")
+	}
+}
+
 type exportedVars struct {
 	Mode      int         // Mode of operation (local, server, client, etc)
 	Operation int         // function (read, restore, et)

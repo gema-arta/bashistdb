@@ -424,9 +424,6 @@ func parse() error {
 		verbosity = 2
 	}
 
-	// Recreate logger with the requested verbosity level.
-	Log = llog.New(verbosity)
-
 	// Determine run mode. A run mode is expected to run and then bashistdb toexit.
 	switch { // Cases are in precedence order
 	case setupSet:
@@ -445,6 +442,10 @@ func parse() error {
 	default:
 		Mode = MODE_LOCAL
 	}
+
+	// Recreate logger with the requested verbosity level. Server mode has
+	// just raised it, so this has to come after the mode is known.
+	Log = llog.New(verbosity)
 
 	if err := setOpAndQParams(); err != nil {
 		return err
