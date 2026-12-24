@@ -218,6 +218,7 @@ func Score(pattern, target string) (int, bool) {
 
 // Rank scores every target string against the pattern and returns matches sorted
 // by score in descending order. Non-matching targets are excluded from results.
+// Targets with equal scores keep their order.
 func Rank(pattern string, targets []string) []Match {
 	var matches []Match
 	for i, t := range targets {
@@ -225,7 +226,7 @@ func Rank(pattern string, targets []string) []Match {
 			matches = append(matches, Match{Score: score, Index: i})
 		}
 	}
-	sort.Slice(matches, func(i, j int) bool {
+	sort.SliceStable(matches, func(i, j int) bool {
 		return matches[i].Score > matches[j].Score
 	})
 	return matches

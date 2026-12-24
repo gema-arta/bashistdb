@@ -79,6 +79,40 @@ func TestFuzzyQueryTypo(t *testing.T) {
 	}
 }
 
+func TestFuzzyQueryReturnsEachCommandOnce(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	insertTestCommands(t, db, []string{
+		"git status",
+		"git commit -m fix",
+		"git commit -m fix",
+		"git commit -m fix",
+	})
+
+	qp := conf.QueryParams{
+		Type:    conf.QUERY_FUZZY,
+		User:    "%",
+		Host:    "%",
+		Command: "git",
+		Fuzzy:   true,
+		Kappa:   25,
+		Format:  conf.FORMAT_COMMAND_LINE,
+	}
+
+	res, err := db.FuzzyQuery(qp)
+	if err != nil {
+		t.Fatalf("FuzzyQuery failed: %v", err)
+	}
+
+	// Each command is listed once, by its most recent execution; on equal
+	// scores the most recently used command comes first.
+	const want = "4 git commit -m fix\n1 git status"
+	if string(res) != want {
+		t.Errorf("expected each command once, most recent first on equal scores.\nWanted: %s\nGot   : %s", want, res)
+	}
+}
+
 func setupTestDB(t *testing.T) (Database, func()) {
 	t.Helper()
 	db, err := NewWithPath(":memory:")

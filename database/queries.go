@@ -524,7 +524,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 
 	rows, err := d.Query(`SELECT rowid, * FROM history
 		WHERE user LIKE ? AND host LIKE ?`+filterClause+`
-		ORDER BY datetime ASC`, args...)
+		ORDER BY datetime DESC, rowid DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -536,14 +536,21 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 		t                                 time.Time
 	}
 
+	// Rows arrive most recent first, so the first occurrence of a command
+	// is its latest execution.
 	var commands []string
 	var allRows []histRow
+	seen := make(map[string]bool)
 
 	for rows.Next() {
 		var r histRow
 		if err := rows.Scan(&r.row, &r.user, &r.host, &r.command, &r.t, &r.pid, &r.workdir); err != nil {
 			return nil, fmt.Errorf("scan error in FuzzyQuery: %w", err)
 		}
+		if seen[r.command] {
+			continue
+		}
+		seen[r.command] = true
 		commands = append(commands, r.command)
 		allRows = append(allRows, r)
 	}

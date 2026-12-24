@@ -184,7 +184,7 @@ Available options:
         “kube deploy prod” finds “kubectl apply -f deploy-prod.yaml”.
         Typo tolerant: “gti comit” finds “git commit”.
         Results ranked by relevance (best match first), top 25 by default.
-        Combine with -lastk N to change result limit or get chronological order.
+        Combine with -lastk N to change the result limit.
         Combine with -g for global search, -session/-workdir for filtering.
         Incompatible with: -topk, -R, -A, -B, -C, -row, -del, -users.
 
