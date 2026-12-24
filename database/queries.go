@@ -87,10 +87,12 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 	var err error
 	switch qp.Unique {
 	case true:
+		// SQLite takes bare columns from the row holding MAX(), so each
+		// command is represented by its most recent execution.
 		rows, err = d.Query(`SELECT * FROM
                                       (SELECT rowid, * FROM history
                                          WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
-                                         GROUP BY command
+                                         GROUP BY command HAVING datetime = MAX(datetime)
                                          ORDER BY datetime DESC LIMIT ?)
                                       ORDER BY datetime ASC`,
 			args...)
@@ -147,10 +149,11 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	var rows *sql.Rows
 	switch qp.Unique {
 	case true:
+		// Each command by its most recent execution (SQLite's MAX() rule, see LastK).
 		args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
 		rows, err = d.Query(`SELECT rowid, * FROM history
                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+` ESCAPE '\'`+filterClause+`
-                                        GROUP BY command ORDER BY DATETIME ASC`,
+                                        GROUP BY command HAVING datetime = MAX(datetime) ORDER BY DATETIME ASC`,
 			args...)
 	default:
 		args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)

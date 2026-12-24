@@ -124,10 +124,10 @@ func TestNew(t *testing.T) {
 			want:   "18 default query\n" + "19 default query",
 			test:   "default query",
 		},
-		{ // default query with unique (GROUP BY returns one row per unique command)
+		{ // default query with unique (each command by its most recent execution)
 			params: conf.QueryParams{Type: conf.QUERY, User: "user1", Host: "host1", Format: conf.FORMAT_COMMAND_LINE, Command: "%default%", Unique: true},
 			expect: OK,
-			want:   "18 default query",
+			want:   "19 default query",
 			test:   "default query unique",
 		},
 		{ // users
@@ -166,10 +166,10 @@ func TestNew(t *testing.T) {
 			want:   "24 lastk 2\n" + "25 lastk 2",
 			test:   "lastk",
 		},
-		{ // LastK unique (GROUP BY picks one row per group; row varies by SQLite version)
+		{ // LastK unique (each command by its most recent execution)
 			params: conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: 2, User: "%", Host: "%", Format: conf.FORMAT_COMMAND_LINE, Command: "%%", Unique: true},
 			expect: OK,
-			want:   "23 lastk 1\n" + "24 lastk 2",
+			want:   "23 lastk 1\n" + "25 lastk 2",
 			test:   "lastk unique",
 		},
 		{ // Unkown Command
