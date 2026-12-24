@@ -93,15 +93,17 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
                                       (SELECT rowid, * FROM history
                                          WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
                                          GROUP BY command HAVING datetime = MAX(datetime)
-                                         ORDER BY datetime DESC LIMIT ?)
-                                      ORDER BY datetime ASC`,
+                                         ORDER BY datetime DESC, rowid DESC LIMIT ?)
+                                      ORDER BY datetime ASC, rowid ASC`,
 			args...)
 	default:
+		// Timestamps have a second resolution; rowid keeps commands run
+		// within a second in execution order.
 		rows, err = d.Query(`SELECT * FROM
                                       (SELECT rowid, * FROM history
                                          WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
-                                         ORDER BY datetime DESC LIMIT ?)
-                                   ORDER BY datetime ASC`,
+                                         ORDER BY datetime DESC, rowid DESC LIMIT ?)
+                                   ORDER BY datetime ASC, rowid ASC`,
 			args...)
 	}
 	if err != nil {
@@ -153,7 +155,7 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 		args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
 		rows, err = d.Query(`SELECT rowid, * FROM history
                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+` ESCAPE '\'`+filterClause+`
-                                        GROUP BY command HAVING datetime = MAX(datetime) ORDER BY DATETIME ASC`,
+                                        GROUP BY command HAVING datetime = MAX(datetime) ORDER BY datetime ASC, rowid ASC`,
 			args...)
 	default:
 		args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
@@ -353,10 +355,10 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 
-	// Stage 1: find matches and get an array with their datetime
+	// Stage 1: find matches and get their rowid and datetime
 	var rows *sql.Rows
 	stage1Args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
-	rows, err = d.Query(`SELECT datetime, command FROM history
+	rows, err = d.Query(`SELECT rowid, datetime, command FROM history
                                          WHERE user LIKE ? AND host LIKE ? `+commandQuery+` ESCAPE '\'`+filterClause,
 		stage1Args...)
 
@@ -365,20 +367,26 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 	}
 	defer rows.Close()
 
-	var hits []time.Time
+	// Timestamps have a second resolution, so a row is placed in time by
+	// its datetime and rowid together.
+	type hit struct {
+		rowid int
+		t     time.Time
+	}
+	var hits []hit
 	for rows.Next() {
-		var t time.Time
+		var h hit
 		var command string
-		if err := rows.Scan(&t, &command); err != nil {
+		if err := rows.Scan(&h.rowid, &h.t, &command); err != nil {
 			return nil, fmt.Errorf("scan error in ContentQuery stage 1: %w", err)
 		}
 		switch qp.Regex {
 		case true:
 			if regex.MatchString(command) {
-				hits = append(hits, t)
+				hits = append(hits, h)
 			}
 		default:
-			hits = append(hits, t)
+			hits = append(hits, h)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -390,13 +398,14 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 	for _, v := range hits {
 		var content []int
 		// Before query also includes the current command, thus is always run.
-		beforeArgs := append([]interface{}{v, qp.User, qp.Host}, filterArgs...)
+		// Rows that follow the match within its second are left out.
+		beforeArgs := append([]interface{}{v.t, v.t, v.rowid, qp.User, qp.Host}, filterArgs...)
 		beforeArgs = append(beforeArgs, qp.BeforeContent+1)
 		beforeRows, err := d.Query(`SELECT rowid, datetime FROM
                                       (SELECT rowid, datetime FROM history
-	                                     WHERE datetime <= ? AND user LIKE ? AND host LIKE ? ESCAPE '\'`+filterClause+`
-                                         ORDER BY datetime DESC LIMIT ?)
-                                      ORDER BY datetime ASC`,
+	                                     WHERE datetime <= ? AND (datetime < ? OR rowid <= ?) AND user LIKE ? AND host LIKE ? ESCAPE '\'`+filterClause+`
+                                         ORDER BY datetime DESC, rowid DESC LIMIT ?)
+                                      ORDER BY datetime ASC, rowid ASC`,
 			beforeArgs...) // Here we include current query to before
 		if err != nil {
 			return nil, err
@@ -418,11 +427,11 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 
 		// After runs only if needed.
 		if qp.AfterContent > 0 {
-			afterArgs := append([]interface{}{v, qp.User, qp.Host}, filterArgs...)
+			afterArgs := append([]interface{}{v.t, v.t, v.rowid, qp.User, qp.Host}, filterArgs...)
 			afterArgs = append(afterArgs, qp.AfterContent)
 			afterRows, err := d.Query(`SELECT rowid, datetime FROM history
-	                                         WHERE datetime > ? AND user LIKE ? AND host LIKE ? ESCAPE '\'`+filterClause+`
-                                             ORDER BY datetime ASC LIMIT ?`,
+	                                         WHERE datetime >= ? AND (datetime > ? OR rowid > ?) AND user LIKE ? AND host LIKE ? ESCAPE '\'`+filterClause+`
+                                             ORDER BY datetime ASC, rowid ASC LIMIT ?`,
 				afterArgs...)
 			if err != nil {
 				return nil, err
@@ -476,7 +485,7 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 		}
 		stage4Rows, err := d.Query(`SELECT rowid, * FROM history
                                   WHERE rowid IN (`+strings.Join(placeholders, ",")+`)
-                                  ORDER BY datetime ASC`, queryArgs...)
+                                  ORDER BY datetime ASC, rowid ASC`, queryArgs...)
 		if err != nil {
 			return nil, err
 		}
