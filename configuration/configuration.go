@@ -440,7 +440,9 @@ func parse() error {
 		}
 	case remote != "" && !localSet:
 		Mode = MODE_CLIENT
-		Address = remote + ":" + port
+		// An IPv6 literal needs brackets around it; a bracketed one is
+		// accepted as before.
+		Address = net.JoinHostPort(strings.Trim(remote, "[]"), port)
 	default:
 		Mode = MODE_LOCAL
 	}

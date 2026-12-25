@@ -136,6 +136,20 @@ func TestParse(t *testing.T) {
 			test:   "Test a simple demo in remote mode: ",
 		},
 		{
+			want: exportedVars{Mode: MODE_CLIENT, Operation: OP_QUERY, Address: "[::1]:4000", Database: "test.sqlite3", User: "test", Hostname: "test",
+				QParams: QueryParams{Type: QUERY_DEMO, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%"}},
+			expect: OK,
+			input:  []string{"cmd", "-r", "::1", "-p", "4000"},
+			test:   "Test IPv6 server address: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_CLIENT, Operation: OP_QUERY, Address: "[::1]:25625", Database: "test.sqlite3", User: "test", Hostname: "test",
+				QParams: QueryParams{Type: QUERY_DEMO, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%"}},
+			expect: OK,
+			input:  []string{"cmd", "-r", "[::1]"},
+			test:   "Test bracketed IPv6 server address: ",
+		},
+		{
 			expect: ER,
 			input:  []string{"cmd", "-lastk", "5", "-topk", "5"},
 			test:   "Test topk and lastk incompatibility: ",
