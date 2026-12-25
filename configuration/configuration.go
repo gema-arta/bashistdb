@@ -419,10 +419,8 @@ func parse() error {
 		return nil
 	}
 
-	// Verbosity reaches up to 2 (DEBUG)
-	if verbosity > 2 {
-		verbosity = 2
-	}
+	// Verbosity ranges from 0 (silent) to 2 (debug).
+	verbosity = min(max(verbosity, 0), 2)
 
 	// Determine run mode. A run mode is expected to run and then bashistdb toexit.
 	switch { // Cases are in precedence order

@@ -284,6 +284,19 @@ func TestServerModeLogsInfoByDefault(t *testing.T) {
 	}
 }
 
+func TestNegativeVerbosityStaysSilent(t *testing.T) {
+	resetFlags("cmd", "-v", "-1")
+	if err := parse(); err != nil {
+		t.Fatal(err)
+	}
+	if verbosity != 0 {
+		t.Errorf("a negative verbosity level should be treated as 0, got %d", verbosity)
+	}
+	if Log.Info.Writer() != io.Discard {
+		t.Error("a negative verbosity level should not turn logging on")
+	}
+}
+
 type exportedVars struct {
 	Mode      int         // Mode of operation (local, server, client, etc)
 	Operation int         // function (read, restore, et)
