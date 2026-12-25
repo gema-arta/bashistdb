@@ -214,7 +214,7 @@ func handleConn(conn net.Conn) {
 			result, failed = []byte(err.Error()), true
 		}
 		log.Info.Printf("Client sent %s query for '%s' as '%s'@'%s', '%s' format.\n",
-			msg.Type, msg.QParams.User, msg.QParams.Host, msg.QParams.Command, msg.QParams.Format)
+			msg.Type, msg.QParams.Command, msg.QParams.User, msg.QParams.Host, msg.QParams.Format)
 	}
 
 	// Deadline for writing the reply.
