@@ -215,8 +215,13 @@ var parseExportLineExt = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_-]*) ([a-zA-Z
 //
 //	USER HOSTNAME RFC3339_DATETIME COMMAND
 //
+// Bash prints a command that spans several lines with the line number and
+// the timestamp on its first line only; the lines that follow belong to that
+// command. Export entries do not continue that way: a line of an export that
+// matches no format may be a damaged entry as well as the rest of a command.
+//
 // Upon successful encounter it tries to store it to the database. It counts
-// total lines read and lines failed to insert into the database —usually
+// the entries read and those failed to insert into the database —usually
 // because they already exist. It reports the results in a sentence (stats
 // string) because we don't anything fancier currently.
 func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir string) (stats string, e error) {
@@ -227,9 +232,40 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	stmt := tx.Stmt(d.insert)
 	total, failed := 0, 0
 	var once sync.Once
+
+	// The entry at hand. A history line opens an entry whose command may go
+	// on in the next lines; it is stored once the next entry starts or the
+	// input ends.
+	var lineUser, lineHost, lineCommand, linePid, lineCwd string
+	var lineTime time.Time
+	collecting := false
+	blanks := 0
+
+	store := func() error {
+		_, err := stmt.Exec(lineUser, lineHost, lineCommand, lineTime, linePid, lineCwd)
+		// A duplicate is in the database already. We expect for ease of use,
+		// the user to resubmit the whole history from time to time.
+		if driverErr, ok := err.(sqlite3.Error); ok && driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
+			log.Debug.Println("Duplicate entry. Ignoring.", lineUser, lineHost, lineCommand, lineTime)
+			failed++
+			return nil
+		}
+		return err
+	}
+	flush := func() error {
+		if !collecting {
+			return nil
+		}
+		collecting = false
+		return store()
+	}
+	abort := func(err error) (string, error) {
+		_ = tx.Rollback()
+		return "", err
+	}
+
 	for {
 		historyLine, err := r.ReadString('\n')
-		total++
 		if err != nil {
 			if err == io.EOF {
 				break
@@ -238,89 +274,86 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 			}
 		}
 
-		var lineUser, lineHost, lineCommand, linePid, lineCwd string
-		var lineTime time.Time
-
 		// Try default history format first (most common):
 		//     LINENUM RFC3339_DATETIME COMMAND
 		args := parseLine.FindStringSubmatch(historyLine)
 		if len(args) == 3 {
-			lineTime, err = time.Parse(RFC3339alt, args[1])
+			t, err := time.Parse(RFC3339alt, args[1])
 			if err != nil {
-				_ = tx.Rollback()
-				return "", err
+				return abort(err)
 			}
-			lineUser = user
-			lineHost = host
-			lineCommand = strings.TrimSuffix(args[2], "\n")
-			linePid = shellpid
-			lineCwd = workdir
+			if err := flush(); err != nil {
+				return abort(err)
+			}
+			total++
+			lineUser, lineHost, lineCommand = user, host, strings.TrimSuffix(args[2], "\n")
+			linePid, lineCwd, lineTime = shellpid, workdir, t
+			collecting, blanks = true, 0
+			continue
 		} else {
 			// Try extended export format (new, 6 fields):
 			//     USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
 			args = parseExportLineExt.FindStringSubmatch(historyLine)
 			if len(args) == 7 {
-				once.Do(func() { log.Info.Println("Bashistdb extended export format detected.") })
-				lineTime, err = time.Parse(RFC3339alt, args[5])
+				t, err := time.Parse(RFC3339alt, args[5])
 				if err != nil {
-					_ = tx.Rollback()
-					return "", err
+					return abort(err)
 				}
-				lineUser = args[1]
-				lineHost = args[2]
-				linePid = args[3]
-				lineCwd, err = url.PathUnescape(args[4])
+				cwd, err := url.PathUnescape(args[4])
 				if err != nil {
 					log.Info.Printf("Warning: could not unescape workdir %q, using raw value: %v", args[4], err)
-					lineCwd = args[4]
+					cwd = args[4]
 				}
-				lineCommand = strings.TrimSuffix(args[6], "\n")
+				if err := flush(); err != nil {
+					return abort(err)
+				}
+				total++
+				once.Do(func() { log.Info.Println("Bashistdb extended export format detected.") })
+				lineUser, lineHost, lineCommand, linePid, lineCwd, lineTime = args[1], args[2], strings.TrimSuffix(args[6], "\n"), args[3], cwd, t
 			} else {
 				// Try old export format (4 fields):
 				//     USER HOSTNAME RFC3339_DATETIME COMMAND
 				args = parseExportLine.FindStringSubmatch(historyLine)
 				if len(args) == 5 {
-					once.Do(func() { log.Info.Println("Bashistdb export format detected.") })
-					lineTime, err = time.Parse(RFC3339alt, args[3])
+					t, err := time.Parse(RFC3339alt, args[3])
 					if err != nil {
-						_ = tx.Rollback()
-						return "", err
+						return abort(err)
 					}
-					lineUser = args[1]
-					lineHost = args[2]
-					lineCommand = strings.TrimSuffix(args[4], "\n")
-					linePid = ""
-					lineCwd = ""
+					if err := flush(); err != nil {
+						return abort(err)
+					}
+					total++
+					once.Do(func() { log.Info.Println("Bashistdb export format detected.") })
+					lineUser, lineHost, lineCommand, linePid, lineCwd, lineTime = args[1], args[2], strings.TrimSuffix(args[4], "\n"), "", "", t
+				} else if collecting {
+					// A line of the command being collected. An empty line only
+					// counts if the command turns out to go on after it.
+					if historyLine == "\n" {
+						blanks++
+					} else {
+						lineCommand += strings.Repeat("\n", blanks+1) + strings.TrimSuffix(historyLine, "\n")
+						blanks = 0
+					}
+					continue
 				} else {
 					log.Info.Println("Couldn't decode line, unknown format. Skipping:", historyLine)
+					total++
 					failed++
 					continue
 				}
 			}
 		}
 
-		_, err = stmt.Exec(lineUser, lineHost, lineCommand, lineTime, linePid, lineCwd)
-		if err != nil {
-			// If failed due to duplicate primary key, then ignore error
-			// We expect for ease of use, the user to resubmit the whole
-			// history from time to time.
-			if driverErr, ok := err.(sqlite3.Error); ok {
-				if driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
-					log.Debug.Println("Duplicate entry. Ignoring.", lineUser, lineHost, lineCommand, lineTime)
-					failed++
-				} else {
-					_ = tx.Rollback()
-					return "", err
-				}
-			} else {
-				return "", err
-			}
+		if err := store(); err != nil {
+			return abort(err)
 		}
+	}
+	if err := flush(); err != nil {
+		return abort(err)
 	}
 	if err = tx.Commit(); err != nil {
 		return "", fmt.Errorf("commit transaction: %w", err)
 	}
-	total--
 	stats = fmt.Sprintf("Processed %d entries, successful %d, failed %d.", total, total-failed, failed)
 	return stats, nil
 }

@@ -20,10 +20,12 @@ package database
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	l "log"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -453,6 +455,82 @@ func TestScanErrorsHappyPath(t *testing.T) {
 		_, err := db.RunQuery(qp)
 		if err != nil {
 			t.Fatalf("Query type %s failed: %v", qp.Type, err)
+		}
+	}
+}
+
+// Bash prints a command that spans several lines with the line number and
+// the timestamp on its first line only; a here-document may hold empty lines.
+const multiLineHistory = `  1  2015-10-12T12:00:00+0000 for f in *.go; do
+  gofmt -w "$f"
+done
+  2  2015-10-12T12:00:05+0000 cat <<EOF
+hello
+
+world
+EOF
+  3  2015-10-12T12:00:10+0000 ls
+
+`
+
+func TestAddFromBufferKeepsMultiLineCommands(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(multiLineHistory)), "user", "host", "", "")
+	if err != nil {
+		t.Fatal("AddFromBuffer failed:", err)
+	}
+	// Entries are counted, not lines; the empty line at the end belongs to no command.
+	const wantStats = "Processed 3 entries, successful 3, failed 0."
+	if stats != wantStats {
+		t.Errorf("wrong stats.\nWanted: %s\nGot   : %s", wantStats, stats)
+	}
+
+	const want = "1 for f in *.go; do\n  gofmt -w \"$f\"\ndone\n2 cat <<EOF\nhello\n\nworld\nEOF\n3 ls"
+	got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("multi-line commands should be stored whole.\nWanted: %q\nGot   : %q", want, got)
+	}
+
+	res, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: "user", Host: "host", Command: "%<<EOF%", Format: conf.FORMAT_JSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct{ Command string }
+	if err := json.Unmarshal(res, &rows); err != nil {
+		t.Fatalf("a multi-line command should still give valid JSON: %v\nGot: %s", err, res)
+	}
+	if len(rows) != 1 || rows[0].Command != "cat <<EOF\nhello\n\nworld\nEOF" {
+		t.Errorf("wrong JSON row: %+v", rows)
+	}
+}
+
+func TestAddFromBufferKnowsExportLinesAfterMultiLineCommands(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+
+	in := `  1  2015-10-12T12:00:00+0000 echo one
+and two
+alice host1 123 %2Fhome%2Falice 2015-10-12T12:00:05+0000 echo exported
+`
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(in)), "user", "host", "", "")
+	if err != nil {
+		t.Fatal("AddFromBuffer failed:", err)
+	}
+	if stats != "Processed 2 entries, successful 2, failed 0." {
+		t.Errorf("an export entry right after a multi-line command is an entry of its own, got: %s", stats)
+	}
+	for user, want := range map[string]string{"user": "1 echo one\nand two", "alice": "2 echo exported"} {
+		got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: user, Host: "%", Command: "%%", Format: conf.FORMAT_COMMAND_LINE})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%s: wanted %q, got %q", user, want, got)
 		}
 	}
 }
