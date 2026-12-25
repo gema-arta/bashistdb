@@ -29,7 +29,6 @@ import (
 	"io"
 	"net"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -74,52 +73,55 @@ func NewWithPath(path string) (Database, error) {
 }
 
 // New returns a new Database instance. It gets the filename for the
-// database from the configuration package. If the file does not exist,
-// it creates a new database. If it exists, it migrates it if it has an
-// older schema version than current.
+// database from the configuration package. A database without a schema gets
+// one. An existing one is migrated if it has an older schema version than
+// current.
 func New() (Database, error) {
-	// If database file does not exist, set a flag to create file and table.
-	init := false
-	if _, err := os.Stat(conf.Database); os.IsNotExist(err) {
-		log.Info.Println("Database file not found. Creating new.")
-		init = true
-	} else {
-		log.Info.Println("Database file found.")
-	}
-	// Open database. SQLite3 provides concurrency in the library level, thus
-	// we don't need to implement locking.
+	// SQLite3 provides concurrency in the library level, thus we don't
+	// need to implement locking.
 	db, err := sql.Open("sqlite3", conf.Database)
 	if err != nil {
 		return Database{}, err
 	}
-	// If database is new, initialize it with our tables.
-	// Else migrate it if needed.
-	if init {
-		if err = initDB(db); err != nil {
-			_ = db.Close()
-			return Database{}, err
-		}
+	// Whether the file exists says little: it may be empty, or another
+	// process may be creating it right now. The schema does.
+	var objects int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master`).Scan(&objects); err != nil {
+		_ = db.Close()
+		return Database{}, err
+	}
+	if objects == 0 {
+		log.Info.Println("New database. Creating tables.")
+		err = initDB(db)
 	} else {
-		err := migrate(db)
-		if err != nil {
-			return Database{}, err
-		}
+		log.Info.Println("Database file found.")
+		err = migrate(db)
+	}
+	if err != nil {
+		_ = db.Close()
+		return Database{}, err
 	}
 	// Prepare various statements that may be used frequently.
-	var insert *sql.Stmt
-	var err2 error
-	insert, err2 = db.Prepare("INSERT INTO history(user, host, command, datetime, shellpid, workdir) VALUES(?, ?, ?, ?, ?, ?)")
-	if err2 != nil {
+	insert, err := db.Prepare("INSERT INTO history(user, host, command, datetime, shellpid, workdir) VALUES(?, ?, ?, ?, ?, ?)")
+	if err != nil {
 		_ = db.Close()
-		return Database{}, err2
+		return Database{}, err
 	}
-	stmts := statements{insert}
-	return Database{db, stmts}, nil
+	return Database{db, statements{insert}}, nil
 }
 
+// initDB creates the schema of a new database. Several processes may do it
+// at once for the same file, so every statement is safe to repeat and all of
+// them take effect together.
 func initDB(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	stmt := `
-CREATE TABLE history (
+CREATE TABLE IF NOT EXISTS history (
     user     TEXT,
     host     TEXT,
     command  TEXT,
@@ -128,39 +130,36 @@ CREATE TABLE history (
     workdir  TEXT DEFAULT '',
     PRIMARY KEY (user, command, datetime)
 );
-CREATE INDEX HistoryDatetimeIdx ON history(datetime);
+CREATE INDEX IF NOT EXISTS HistoryDatetimeIdx ON history(datetime);
 
-CREATE TABLE admin (
+CREATE TABLE IF NOT EXISTS admin (
     key   TEXT PRIMARY KEY,
     value TEXT
  );
 
-CREATE TABLE connlog (
+CREATE TABLE IF NOT EXISTS connlog (
     datetime TEXT PRIMARY KEY,
     remote   TEXT
  );
 
-CREATE TABLE rlookup (
+CREATE TABLE IF NOT EXISTS rlookup (
     ip      TEXT PRIMARY KEY,
     reverse TEXT
      );
 
-CREATE VIEW connections AS
+CREATE VIEW IF NOT EXISTS connections AS
     SELECT datetime, remote, reverse
     FROM connlog AS c
         LEFT JOIN rlookup AS r
         ON c.remote=r.ip;`
 
-	if _, err := db.Exec(stmt); err != nil {
+	if _, err := tx.Exec(stmt); err != nil {
 		return err
 	}
-
-	stmt = `INSERT INTO admin VALUES ("version", ?)`
-
-	if _, err := db.Exec(stmt, VERSION); err != nil {
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO admin VALUES ("version", ?)`, VERSION); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // AddRecord tries to insert a new record in the database,

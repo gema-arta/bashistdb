@@ -23,6 +23,7 @@ import (
 	l "log"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -311,6 +312,31 @@ func TestAddFromBufferOnClosedDB(t *testing.T) {
 	_, err := db.AddFromBuffer(r, "user", "host", "", "")
 	if err == nil {
 		t.Fatal("AddFromBuffer on closed DB should return error")
+	}
+}
+
+// Shells starting together for the first time open a database that does not
+// exist yet in several processes at once.
+func TestNewConcurrentlyOnNewDatabase(t *testing.T) {
+	original := conf.Database
+	t.Cleanup(func() { conf.Database = original })
+	conf.Database = filepath.Join(t.TempDir(), "new.sqlite3")
+
+	const workers = 25
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			db, err := New()
+			if err == nil {
+				db.Close()
+			}
+			errs <- err
+		}()
+	}
+	for i := 0; i < workers; i++ {
+		if err := <-errs; err != nil {
+			t.Error("opening a new database concurrently failed:", err)
+		}
 	}
 }
 
