@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,11 +15,11 @@ import (
 	"github.com/andmarios/bashistdb/database"
 )
 
-// setServerDB gives handleConn a database and the shared key of the protocol.
+// setServerDB gives the server a database and the shared key of the protocol.
 func setServerDB(t *testing.T) {
 	t.Helper()
 	var err error
-	db, err = database.NewWithPath(":memory:")
+	db, err = database.NewWithPath(filepath.Join(t.TempDir(), "test.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +27,8 @@ func setServerDB(t *testing.T) {
 	conf.Key = []byte("test-key")
 }
 
-// startServer accepts a single connection on a loopback listener and handles
-// it the way ServerMode does.
+// startServer runs the accept loop on a loopback listener; clients reach it
+// through conf.Address.
 func startServer(t *testing.T) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -36,13 +37,17 @@ func startServer(t *testing.T) {
 	}
 	t.Cleanup(func() { l.Close() })
 	conf.Address = l.Addr().String()
-	go func() {
-		conn, err := l.Accept()
-		if err != nil {
-			return
-		}
-		handleConn(conn)
-	}()
+	go serve(l)
+}
+
+// loggedConnections returns the number of connections recorded in the database.
+func loggedConnections(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM connlog`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 // clientStdout runs ClientMode with os.Stdout replaced by a pipe and returns
@@ -96,6 +101,31 @@ func TestClientPrintsServerResult(t *testing.T) {
 	}
 	if out != "1 ls\n" {
 		t.Errorf("client should print the server's result.\nWanted: %q\nGot   : %q", "1 ls\n", out)
+	}
+	if n := loggedConnections(t); n != 1 {
+		t.Errorf("a connection that proved to hold the key should be logged, got %d", n)
+	}
+}
+
+func TestUnauthenticatedConnectionsAreNotLogged(t *testing.T) {
+	setServerDB(t)
+	startServer(t)
+
+	// Anyone can open a connection; it must not cost a database write or a name lookup.
+	for i := 0; i < 3; i++ {
+		conn, err := net.Dial("tcp", conf.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Write([]byte("not a bashistdb message\n")); err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	if n := loggedConnections(t); n != 0 {
+		t.Errorf("connections that fail authentication should not be logged, got %d", n)
 	}
 }
 

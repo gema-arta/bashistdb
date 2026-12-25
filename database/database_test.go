@@ -314,6 +314,37 @@ func TestAddFromBufferOnClosedDB(t *testing.T) {
 	}
 }
 
+// The server logs connections from its handler goroutines, i.e. concurrently.
+func TestLogConnConcurrently(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	// A known reverse name spares the test a real name lookup.
+	if _, err := db.Exec(`INSERT INTO rlookup VALUES ('127.0.0.1', 'localhost')`); err != nil {
+		t.Fatal(err)
+	}
+
+	const conns = 200
+	errs := make(chan error, conns)
+	for i := 0; i < conns; i++ {
+		go func() {
+			errs <- db.LogConn(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 25625})
+		}()
+	}
+	for i := 0; i < conns; i++ {
+		if err := <-errs; err != nil {
+			t.Error("logging connections concurrently failed:", err)
+		}
+	}
+
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM connlog`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != conns {
+		t.Errorf("every connection should get its own row, got %d of %d", n, conns)
+	}
+}
+
 func TestContentQueryEmptyHits(t *testing.T) {
 	db, cleanup := newTestDB(t)
 	defer cleanup()

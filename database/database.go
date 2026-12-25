@@ -326,16 +326,32 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	return stats, nil
 }
 
+// connLog serializes connection logging and hands out strictly increasing
+// timestamps. Connections are logged from concurrent handler goroutines; one
+// at a time they neither contend for the database's write lock nor share a
+// timestamp, which matters because datetime is connlog's primary key and the
+// clock's resolution is finite.
+var connLog struct {
+	sync.Mutex
+	last time.Time
+}
+
 // LogConn logs the remote's IP address and connection time into connlog table.
 // Also if it can't find a reverse lookup for the IP address inside table rlookup,
 // it performs it asynchronously. Reverse lookup may fail, but we don't care.
 func (d Database) LogConn(remote net.Addr) error {
-	t := time.Now()
 	// Find IP
 	ip, _, err := net.SplitHostPort(remote.String())
 	if err != nil {
 		return err
 	}
+	connLog.Lock()
+	defer connLog.Unlock()
+	t := time.Now()
+	if !t.After(connLog.last) {
+		t = connLog.last.Add(time.Nanosecond)
+	}
+	connLog.last = t
 	// Store IP and datetime
 	_, err = d.Exec(`INSERT INTO connlog VALUES (?, ?);`, t, ip)
 	if err != nil {

@@ -99,10 +99,6 @@ func serve(s net.Listener) error {
 			continue
 		}
 		log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
-		err = db.LogConn(conn.RemoteAddr())
-		if err != nil {
-			log.Info.Println("ERROR:", err.Error())
-		}
 		go handleConn(conn)
 	}
 }
@@ -185,6 +181,13 @@ func handleConn(conn net.Conn) {
 
 	// Clear deadline during processing (imports may take a while).
 	_ = conn.SetDeadline(time.Time{})
+
+	// Logged only once the client has proven to hold the key: logging costs
+	// a database write and a reverse lookup, which strangers should not be
+	// able to trigger.
+	if err := db.LogConn(conn.RemoteAddr()); err != nil {
+		log.Info.Println("ERROR:", err.Error())
+	}
 
 	if msg.Version != version.Version {
 		log.Info.Println("Client runs different bashistdb version from server:", msg.Version)
