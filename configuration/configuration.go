@@ -342,6 +342,7 @@ func setParseFlags() {
 	flag.BoolVar(&helpSet, "h", helpSet, "help")
 	flag.BoolVar(&helpSet, "help", helpSet, "help")
 	flag.BoolVar(&globalSet, "g", globalSet, "global: '-user % -host %'")
+	flag.BoolVar(&globalSet, "global", globalSet, "global: '-user % -host %'")
 	flag.BoolVar(&writeconfSet, "save", writeconfSet, "write ~/.bashistdb.conf")
 	flag.BoolVar(&setupSet, "init", setupSet, "set-up system to use bashistdb")
 	flag.BoolVar(&uniqueSet, "u", uniqueSet, "show unique (distinct) command lines")

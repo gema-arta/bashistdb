@@ -188,6 +188,13 @@ func TestParse(t *testing.T) {
 		},
 		{
 			want: exportedVars{Mode: MODE_LOCAL, Operation: OP_QUERY, Address: "", Database: "test.sqlite3", User: "test", Hostname: "test",
+				QParams: QueryParams{Type: QUERY, User: "%", Host: "%", Format: FORMAT_DEFAULT, Command: "%s%s%"}},
+			expect: OK,
+			input:  []string{"cmd", "--global", "s%s"},
+			test:   "Test long global flag: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_LOCAL, Operation: OP_QUERY, Address: "", Database: "test.sqlite3", User: "test", Hostname: "test",
 				QParams: QueryParams{Type: QUERY_USERS, User: "%", Host: "%", Format: FORMAT_DEFAULT, Command: "%%", Unique: false, Kappa: 0}},
 			expect: OK,
 			input:  []string{"cmd", "--local", "-users"},
