@@ -26,9 +26,9 @@ Running
 
 ### Pre-requisites ###
 
-Install sqlite3 on your machine and go get bashistdb:
+Install bashistdb (you need Go and a C compiler, SQLite is built in):
 
-    $ go get github.com/andmarios/bashistdb
+    $ go install github.com/andmarios/bashistdb@latest
 
 To build from source with version information from git tags:
 
@@ -37,7 +37,7 @@ To build from source with version information from git tags:
 
 If you are on a hardened machine, you may need instead:
 
-    $ go get -u -ldflags '-extldflags=-fno-PIC' github.com/andmarios/bashistdb
+    $ go install -ldflags '-extldflags=-fno-PIC' github.com/andmarios/bashistdb@latest
 
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
@@ -68,7 +68,7 @@ Add to your ~/.bashrc (safe to source multiple times):
 
 Add distinct timestamps to your current bash_history:
 
-    $ go get github.com/andmarios/bashistdb/tools/addTimestamp2Hist
+    $ go install github.com/andmarios/bashistdb/tools/addTimestamp2Hist@latest
     $ addTimestamp2Hist -since 24 -write
 
 This will create timestamps for your current commands that span equally accross
@@ -158,7 +158,7 @@ much RAM and CPU so that an attacker won't be able to bruteforce your password. 
 use bashistdb thus will use about 80MiB of RAM. If some network messages overlap though,
 it may use a few hunderd MiBs.
 
-You can use the lowmem build tag (`go get -tags lowmem github.com/andmarios/bashistdb`)
+You can use the lowmem build tag (`go install -tags lowmem github.com/andmarios/bashistdb@latest`)
 to get a version of bashistdb that tries to free memory agressively, thus usually staying
 below 20MiB of RAM and occasionally rising shortly to 44 or more, depending on simultaneous
 network connections. Performance wise this is sub-optimal but if you are on a low-end

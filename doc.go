@@ -30,13 +30,13 @@ Running
 
 ### Pre-requisites ###
 
-Install sqlite3 on your machine and go get bashistdb:
+Install bashistdb (you need Go and a C compiler, SQLite is built in):
 
-	$ go get github.com/andmarios/bashistdb
+	$ go install github.com/andmarios/bashistdb@latest
 
 If you are on a hardened machine, you may need instead:
 
-	$ go get -u -ldflags '-extldflags=-fno-PIC' github.com/andmarios/bashistdb
+	$ go install -ldflags '-extldflags=-fno-PIC' github.com/andmarios/bashistdb@latest
 
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
@@ -67,7 +67,7 @@ Add to your ~/.bashrc (safe to source multiple times):
 
 Add distinct timestamps to your current bash_history:
 
-	$ go get github.com/andmarios/bashistdb/tools/addTimestamp2Hist
+	$ go install github.com/andmarios/bashistdb/tools/addTimestamp2Hist@latest
 	$ addTimestamp2Hist -since 24 -write
 
 This will create timestamps for your current commands that span equally accross
