@@ -22,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"os"
 	"regexp"
 	"strings"
@@ -46,6 +47,7 @@ var (
 	host, _       = os.Hostname()
 	serverSet     = false
 	remote        = os.Getenv("BASHISTDB_REMOTE")
+	listen        = os.Getenv("BASHISTDB_LISTEN")
 	port          = os.Getenv("BASHISTDB_PORT")
 	passphrase    = os.Getenv("BASHISTDB_KEY")
 	format        = FORMAT_DEFAULT
@@ -335,6 +337,7 @@ func setParseFlags() {
 	flag.StringVar(&remote, "remote", remote, "run as client, connect to SERVER")
 	flag.StringVar(&port, "p", port, "port")
 	flag.StringVar(&port, "port", port, "port")
+	flag.StringVar(&listen, "listen", listen, "address for the server to listen on")
 	flag.StringVar(&passphrase, "k", passphrase, "passphrase")
 	flag.StringVar(&passphrase, "key", passphrase, "passphrase")
 	flag.StringVar(&format, "f", format, "query output format")
@@ -431,7 +434,7 @@ func parse() error {
 		Mode = MODE_PRINT_VERSION
 	case serverSet:
 		Mode = MODE_SERVER
-		Address = ":" + port
+		Address = net.JoinHostPort(listen, port)
 		if verbosity < 1 { // Server mode sets min verbosity of 1 (INFO)
 			verbosity = 1
 		}

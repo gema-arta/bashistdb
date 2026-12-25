@@ -128,8 +128,9 @@ Messages are encrypted using NaCl secret-key authenticated encryption and
 scrypt key derivation. Check <https://github.com/andmarios/crypto/nacl/saltsecret>
 if you are interested for a higher lever wrapper for golang's crypto/nacl/secretbox.
 
-1: Currently bashistdb listens to all network interfaces (0.0.0.0). It
-may get a listen address configuration option in the future.
+1: By default the server listens on all network interfaces. `-listen ADDRESS`
+keeps it to one address, for example `-listen 127.0.0.1`. The address can also
+come from the BASHISTDB_LISTEN environment variable or the configuration file.
 
 ### Knobs ###
 

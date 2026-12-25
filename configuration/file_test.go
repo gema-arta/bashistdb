@@ -11,6 +11,7 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 	origConfFile := confFile
 	origDatabase := Database
 	origRemote := remote
+	origListen := listen
 	origPort := port
 	origKey := Key
 
@@ -26,6 +27,7 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 	confFile = tmpPath
 	Database = "/tmp/test.db"
 	remote = "10.0.0.1"
+	listen = "127.0.0.1"
 	port = "25625"
 	Key = []byte("test-key")
 
@@ -33,6 +35,7 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 		confFile = origConfFile
 		Database = origDatabase
 		remote = origRemote
+		listen = origListen
 		port = origPort
 		Key = origKey
 	}()
@@ -65,12 +68,52 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 	if v, ok := parsed["key"]; !ok || v != "test-key" {
 		t.Fatalf("key field wrong, got: %v", parsed["key"])
 	}
+	if v, ok := parsed["listen"]; !ok || v != "127.0.0.1" {
+		t.Fatalf("listen field wrong, got: %v", parsed["listen"])
+	}
+}
+
+func TestReadConfFileSetsListen(t *testing.T) {
+	origConfFile, origRemote, origListen, origFound := confFile, remote, listen, foundConfFile
+	defer func() { confFile, remote, listen, foundConfFile = origConfFile, origRemote, origListen, origFound }()
+
+	f, err := os.CreateTemp("", "bashistdb-conf-test-*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := f.Name()
+	f.Close()
+	defer os.Remove(path)
+	confFile = path
+
+	if err := os.WriteFile(path, []byte(`{"remote": "10.0.0.9", "listen": "127.0.0.1"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	remote, listen = "", ""
+	if err := readConfFile(); err != nil {
+		t.Fatal("readConfFile failed:", err)
+	}
+	if listen != "127.0.0.1" || remote != "10.0.0.9" {
+		t.Errorf("listen and remote should come from the file, got listen=%q remote=%q", listen, remote)
+	}
+
+	// An empty value in the file leaves the setting alone.
+	if err := os.WriteFile(path, []byte(`{"listen": ""}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := readConfFile(); err != nil {
+		t.Fatal("readConfFile failed:", err)
+	}
+	if listen != "127.0.0.1" {
+		t.Errorf("an empty listen in the file should change nothing, got %q", listen)
+	}
 }
 
 func TestWriteConfFileSpecialChars(t *testing.T) {
 	origConfFile := confFile
 	origDatabase := Database
 	origRemote := remote
+	origListen := listen
 	origPort := port
 	origKey := Key
 
@@ -92,6 +135,7 @@ func TestWriteConfFileSpecialChars(t *testing.T) {
 		confFile = origConfFile
 		Database = origDatabase
 		remote = origRemote
+		listen = origListen
 		port = origPort
 		Key = origKey
 	}()

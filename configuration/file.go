@@ -31,6 +31,7 @@ type exportFields struct {
 	Remote   string `json:"remote"`
 	Port     string `json:"port"`
 	Key      string `json:"key"`
+	Listen   string `json:"listen"`
 }
 
 // Read configuration file, overrides environment variables.
@@ -53,6 +54,9 @@ func readConfFile() error {
 	if e.Remote != "" {
 		remote = e.Remote
 	}
+	if e.Listen != "" {
+		listen = e.Listen
+	}
 	if e.Port != "" {
 		port = e.Port
 	}
@@ -70,6 +74,7 @@ func writeConfFile() error {
 		Remote:   remote,
 		Port:     port,
 		Key:      string(Key),
+		Listen:   listen,
 	}
 	data, err := json.MarshalIndent(conf, "", "  ")
 	if err != nil {

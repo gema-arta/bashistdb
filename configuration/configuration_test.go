@@ -61,6 +61,7 @@ func resetFlags(args ...string) {
 	host = "test"
 	serverSet = false
 	remote = ""
+	listen = ""
 	port = ""
 	passphrase = ""
 	format = FORMAT_DEFAULT
@@ -252,6 +253,30 @@ func TestParse(t *testing.T) {
 			expect: ER,
 			input:  []string{"cmd", "-s"},
 			test:   "Test server without a passphrase: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_SERVER, Operation: OP_QUERY, Address: ":25625", Database: "test.sqlite3", User: "test", Hostname: "test",
+				Key:     []byte("pass"),
+				QParams: QueryParams{Type: QUERY_DEMO, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%"}},
+			expect: OK,
+			input:  []string{"cmd", "-s", "-k", "pass"},
+			test:   "Test server listens on all interfaces by default: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_SERVER, Operation: OP_QUERY, Address: "127.0.0.1:4000", Database: "test.sqlite", User: "test", Hostname: "test",
+				Key:     []byte("pass"),
+				QParams: QueryParams{Type: QUERY_DEMO, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%"}},
+			expect: OK,
+			input:  []string{"cmd", "-s", "-k", "pass", "-listen", "127.0.0.1", "-p", "4000", "-db", "test.sqlite"},
+			test:   "Test listen address: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_SERVER, Operation: OP_QUERY, Address: "[::1]:25625", Database: "test.sqlite3", User: "test", Hostname: "test",
+				Key:     []byte("pass"),
+				QParams: QueryParams{Type: QUERY_DEMO, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%"}},
+			expect: OK,
+			input:  []string{"cmd", "-s", "-k", "pass", "-listen", "::1"},
+			test:   "Test IPv6 listen address: ",
 		},
 	}
 

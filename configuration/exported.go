@@ -217,7 +217,12 @@ Available options:
     -local
         Force local [db] mode, despite remote mode being set by env or conf.
     -s, -server
-        Run in server mode. Bashistdb currently binds to 0.0.0.0.
+        Run in server mode. The server listens on all interfaces unless
+        -listen says otherwise.
+    -listen ADDRESS
+        Address for the server to listen on, e.g. 127.0.0.1. Leave it out to
+        listen on all interfaces. You may also set it with the BASHISTDB_LISTEN
+        env variable. Current: `+listen+`
     -r, -remote SERVER_ADDRESS
         Run in network client mode, connect to server address. You may also set
         this with the BASHISTDB_REMOTE env variable. Current: `+remote+`
@@ -241,7 +246,7 @@ Available options:
         Default: `+FORMAT_DEFAULT+`
 
     -save
-        Write some settings (database, remote, port, key) to configuration file:
+        Write some settings (database, remote, port, listen, key) to configuration file:
         `+confFile+`. These settings override environment variables.
     -init
         Setup system for bashistdb: (1) Save settings to file. (2) Add to bashrc
