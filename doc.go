@@ -100,6 +100,9 @@ Start your server¹:
 
 	$ bashistdb -server -key <PASSPHRASE>
 
+	The server refuses to start without a passphrase: with an empty one anyone
+	could read and change the stored history.
+
 From your client machine run bashistdb in client mode:
 
 	$ history | bashistdb -remote <SERVER> -key <PASSPHRASE>

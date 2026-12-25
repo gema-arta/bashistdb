@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -247,10 +248,15 @@ func TestParse(t *testing.T) {
 			input:  []string{"cmd", "-F", "-R", "git"},
 			test:   "Test fuzzy and regex incompatibility: ",
 		},
+		{
+			expect: ER,
+			input:  []string{"cmd", "-s"},
+			test:   "Test server without a passphrase: ",
+		},
 	}
 
 	// Test remote override by server (remote set by env or conf file)
-	resetFlags("cmd", "-s")
+	resetFlags("cmd", "-s", "-k", "pass")
 	remote = "localhost"
 	if err := parse(); err != nil {
 		t.Fatalf("Test remote override by server failed. %s", err.Error())
@@ -278,8 +284,24 @@ func TestParse(t *testing.T) {
 
 }
 
-func TestServerModeLogsInfoByDefault(t *testing.T) {
+func TestServerNeedsPassphrase(t *testing.T) {
 	resetFlags("cmd", "-s")
+	err := parse()
+	if err == nil {
+		t.Fatal("the server should refuse to run without a passphrase")
+	}
+	if !strings.Contains(err.Error(), "-key") {
+		t.Errorf("the error should tell how to set a passphrase, got: %s", err)
+	}
+
+	resetFlags("cmd", "-r", "localhost")
+	if err := parse(); err != nil {
+		t.Errorf("a client may still leave the passphrase empty, got: %v", err)
+	}
+}
+
+func TestServerModeLogsInfoByDefault(t *testing.T) {
+	resetFlags("cmd", "-s", "-k", "pass")
 	if err := parse(); err != nil {
 		t.Fatal(err)
 	}

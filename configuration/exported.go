@@ -226,7 +226,8 @@ Available options:
         BASHISTDB_PORT env variable. Current: `+port+`
     -k, -key PASSPHRASE
         Passphrase to use for creating keys to encrypt network communications.
-        You may also set it via the BASHISTDB_KEY env variable.
+        You may also set it via the BASHISTDB_KEY env variable. The server does
+        not start without one.
 
     -f, --format FORMAT
         How to format query output. Available types are:

@@ -479,6 +479,11 @@ func parse() error {
 	// Passphrase may come from environment or flag
 	if Mode == MODE_SERVER || Mode == MODE_CLIENT || writeconfSet {
 		if passphrase == "" {
+			// Anyone could read and change the stored history of a server
+			// that encrypts its traffic with an empty key.
+			if Mode == MODE_SERVER {
+				return errors.New("Server mode needs a passphrase. Set it with -key or BASHISTDB_KEY.")
+			}
 			log.Println("Using empty passphrase.")
 		}
 		Key = []byte(passphrase)
