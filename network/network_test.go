@@ -3,10 +3,12 @@ package network
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"testing"
+	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/database"
@@ -94,5 +96,37 @@ func TestClientPrintsServerResult(t *testing.T) {
 	}
 	if out != "1 ls\n" {
 		t.Errorf("client should print the server's result.\nWanted: %q\nGot   : %q", "1 ls\n", out)
+	}
+}
+
+// failingListener fails a fixed number of times before reporting a closed
+// listener. It panics if the accept loop keeps hammering it.
+type failingListener struct {
+	calls, failures int
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	l.calls++
+	if l.calls > l.failures+50 {
+		panic("accept loop did not back off")
+	}
+	if l.calls <= l.failures {
+		return nil, errors.New("accept tcp [::]:25625: accept4: too many open files")
+	}
+	return nil, net.ErrClosed
+}
+func (l *failingListener) Close() error   { return nil }
+func (l *failingListener) Addr() net.Addr { return nil }
+
+func TestServeBacksOffOnAcceptErrors(t *testing.T) {
+	start := time.Now()
+
+	err := serve(&failingListener{failures: 3})
+
+	if !errors.Is(err, net.ErrClosed) {
+		t.Errorf("serve should stop once the listener is closed, got: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed < 3*100*time.Millisecond {
+		t.Errorf("serve should pause between failed accepts; 3 failures took %v", elapsed)
 	}
 }

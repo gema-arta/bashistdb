@@ -81,10 +81,21 @@ func ServerMode() error {
 		return err
 	}
 	log.Info.Println("bashistdb", version.Version, "listening on:", conf.Address)
+	return serve(s)
+}
+
+// serve accepts connections until the listener closes.
+func serve(s net.Listener) error {
 	for {
 		conn, err := s.Accept()
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
+			// A burst of failures, e.g. out of file descriptors, would
+			// otherwise spin and flood the log.
 			log.Info.Println("ERROR:", err.Error())
+			time.Sleep(100 * time.Millisecond)
 			continue
 		}
 		log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
@@ -94,7 +105,6 @@ func ServerMode() error {
 		}
 		go handleConn(conn)
 	}
-	//	return nil // go vet doesn't like this...
 }
 
 // ClientMode is the client process fo bashistdb.
