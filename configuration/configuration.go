@@ -21,7 +21,6 @@ package configuration
 import (
 	"errors"
 	"flag"
-	"log"
 	"net"
 	"os"
 	"regexp"
@@ -489,7 +488,7 @@ func parse() error {
 			if Mode == MODE_SERVER {
 				return errors.New("Server mode needs a passphrase. Set it with -key or BASHISTDB_KEY.")
 			}
-			log.Println("Using empty passphrase.")
+			Log.Info.Println("Using empty passphrase.")
 		}
 		Key = []byte(passphrase)
 	}
