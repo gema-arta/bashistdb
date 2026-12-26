@@ -24,6 +24,7 @@ package database
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -152,6 +153,37 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 	return res.Formatted(), nil
 }
 
+// addRows adds the entries with the given row ids to a result, in that order.
+// Entries that have been deleted in the meantime are left out.
+func (d Database) addRows(res *result.Result, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	// SQLite limits the parameters of a query, but a list is just one of them.
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := d.Query(`SELECT `+historyColumns+` FROM history
+                                        JOIN (SELECT key AS place, value AS id FROM json_each(?)) ON rowid = id
+                                        ORDER BY place`, string(list))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return fmt.Errorf("scan error in addRows: %w", err)
+		}
+		e.addTo(res)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("rows iteration error in addRows: %w", err)
+	}
+	return nil
+}
+
 // DefaultQuery returns history within the search criteria in the format requested
 func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	// SQLite's regexp extension is problematic; most systems don't have it, loading
@@ -160,38 +192,10 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	// library. This makes bashistdb slower when in regexp mode since it has to process
 	// all the history entries itself. Also it makes difficult to add pcre support
 	// to anything but the DefaultQuery
-	var regex *regexp.Regexp
-	var err error
-	commandQuery := `AND command LIKE ? ESCAPE '\'` // This is used for normal searches. Fast.
 	if qp.Regex {
-		regex, err = regexp.Compile(qp.Command)
-		if err != nil {
-			return []byte{}, err
-		}
-		commandQuery = "" // For regex we filter in Go, so we fetch matching user/host rows.
+		return d.regexQuery(qp)
 	}
-
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	args := []interface{}{qp.User, qp.Host}
-	if !qp.Regex {
-		args = append(args, qp.Command)
-	}
-	args = append(args, filterArgs...)
-
-	var rows *sql.Rows
-	switch qp.Unique {
-	case true:
-		// Each command by its most recent execution (SQLite's MAX() rule, see LastK).
-		rows, err = d.Query(`SELECT `+historyColumns+` FROM history
-                                        WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
-                                        GROUP BY command HAVING datetime = MAX(datetime) ORDER BY datetime ASC, rowid ASC`,
-			args...)
-	default:
-		rows, err = d.Query(`SELECT `+historyColumns+` FROM history
-                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
-                                         ORDER BY datetime ASC, rowid ASC`,
-			args...)
-	}
+	rows, err := d.queryHistory(historyColumns, `AND command LIKE ? ESCAPE '\'`, []interface{}{qp.Command}, qp)
 	if err != nil {
 		return nil, err
 	}
@@ -203,20 +207,65 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("scan error in DefaultQuery: %w", err)
 		}
-		switch qp.Regex {
-		case true:
-			if regex.MatchString(e.command) {
-				e.addTo(res)
-			}
-		default:
-			e.addTo(res)
-		}
+		e.addTo(res)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows iteration error in DefaultQuery: %w", err)
 	}
 	// Return the result without the newline at the end.
 	return res.Formatted(), nil
+}
+
+// regexQuery is the DefaultQuery for regular expressions. Reading a whole entry
+// takes longer than matching its command, so it does that for matches only.
+func (d Database) regexQuery(qp conf.QueryParams) ([]byte, error) {
+	regex, err := regexp.Compile(qp.Command)
+	if err != nil {
+		return []byte{}, err
+	}
+	rows, err := d.queryHistory(`rowid, command`, ``, nil, qp)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var matches []int
+	for rows.Next() {
+		var row int
+		var command string
+		if err := rows.Scan(&row, &command); err != nil {
+			return nil, fmt.Errorf("scan error in regexQuery: %w", err)
+		}
+		if regex.MatchString(command) {
+			matches = append(matches, row)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows iteration error in regexQuery: %w", err)
+	}
+
+	res := result.New(qp.Format)
+	if err := d.addRows(res, matches); err != nil {
+		return nil, err
+	}
+	return res.Formatted(), nil
+}
+
+// queryHistory queries history within the search criteria, in chronological
+// order. The criterion for the command is up to the caller.
+func (d Database) queryHistory(columns, commandClause string, commandArgs []interface{}, qp conf.QueryParams) (*sql.Rows, error) {
+	filterClause, filterArgs := sessionWorkdirFilter(qp)
+	args := append([]interface{}{qp.User, qp.Host}, commandArgs...)
+	args = append(args, filterArgs...)
+	unique := ""
+	if qp.Unique {
+		// Each command by its most recent execution (SQLite's MAX() rule, see LastK).
+		unique = `GROUP BY command HAVING datetime = MAX(datetime)`
+	}
+	return d.Query(`SELECT `+columns+` FROM history
+                                        WHERE user LIKE ? AND host LIKE ? `+commandClause+filterClause+`
+                                        `+unique+` ORDER BY datetime ASC, rowid ASC`,
+		args...)
 }
 
 // RunQuery is a wrapper around various queries.
@@ -509,13 +558,13 @@ func (d Database) contentGroups(qp conf.QueryParams) ([][]int, error) {
 }
 
 // FuzzyQuery returns history entries that fuzzy-match the search term,
-// ranked by match quality. It loads all candidate rows, scores them using
-// the fuzzy package, and returns the top matches.
+// ranked by match quality. It loads all candidate commands, scores them using
+// the fuzzy package, and returns the entries of the top matches.
 func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 	args := append([]interface{}{qp.User, qp.Host}, filterArgs...)
 
-	rows, err := d.Query(`SELECT `+historyColumns+` FROM history
+	rows, err := d.Query(`SELECT rowid, command FROM history
 		WHERE user LIKE ? AND host LIKE ?`+filterClause+`
 		ORDER BY datetime DESC, rowid DESC`, args...)
 	if err != nil {
@@ -526,20 +575,21 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 	// Rows arrive most recent first, so the first occurrence of a command
 	// is its latest execution.
 	var commands []string
-	var entries []entry
+	var ids []int
 	seen := make(map[string]bool)
 
 	for rows.Next() {
-		e, err := scanEntry(rows)
-		if err != nil {
+		var row int
+		var command string
+		if err := rows.Scan(&row, &command); err != nil {
 			return nil, fmt.Errorf("scan error in FuzzyQuery: %w", err)
 		}
-		if seen[e.command] {
+		if seen[command] {
 			continue
 		}
-		seen[e.command] = true
-		commands = append(commands, e.command)
-		entries = append(entries, e)
+		seen[command] = true
+		commands = append(commands, command)
+		ids = append(ids, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows iteration error in FuzzyQuery: %w", err)
@@ -555,9 +605,13 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 		matches = matches[:limit]
 	}
 
+	best := make([]int, len(matches))
+	for i, m := range matches {
+		best[i] = ids[m.Index]
+	}
 	res := result.New(qp.Format)
-	for _, m := range matches {
-		entries[m.Index].addTo(res)
+	if err := d.addRows(res, best); err != nil {
+		return nil, err
 	}
 	return res.Formatted(), nil
 }
