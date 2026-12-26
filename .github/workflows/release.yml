@@ -31,7 +31,7 @@ jobs:
             suffix: ""
           - goos: darwin
             goarch: amd64
-            runner: macos-13
+            runner: macos-15-intel
             cc: clang
             setup: ""
             suffix: ""
@@ -58,7 +58,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.27"
 
       - name: Install C compiler
         if: matrix.setup != ''
@@ -119,7 +119,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.27"
 
       - name: Generate version
         run: go generate ./...

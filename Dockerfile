@@ -1,4 +1,4 @@
-FROM docker.io/library/golang:1.24-alpine AS build
+FROM docker.io/library/golang:1.27-alpine AS build
 
 RUN apk add --no-cache gcc musl-dev
 
