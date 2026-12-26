@@ -3,6 +3,7 @@ package configuration
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -159,5 +160,46 @@ func TestWriteConfFileSpecialChars(t *testing.T) {
 	}
 	if parsed["key"] != string(Key) {
 		t.Fatalf("key didn't round-trip. Want %q, got %q", string(Key), parsed["key"])
+	}
+}
+
+// saved sets the given database and key, writes the configuration file and returns the database in it.
+func saved(t *testing.T, file, database, key string) string {
+	t.Helper()
+	origConfFile, origDatabase, origKey := confFile, Database, Key
+	defer func() { confFile, Database, Key = origConfFile, origDatabase, origKey }()
+	confFile, Database, Key = file, database, []byte(key)
+	if err := writeConfFile(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got exportFields
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.Database
+}
+
+// The prompt runs in any directory, but the history belongs in one database.
+func TestSavedDatabaseDoesNotDependOnTheDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "test.conf")
+	for database, want := range map[string]string{
+		"my.sqlite3":                     filepath.Join(dir, "my.sqlite3"),
+		"../my.sqlite3":                  filepath.Join(filepath.Dir(dir), "my.sqlite3"),
+		filepath.Join(dir, "my.sqlite3"): filepath.Join(dir, "my.sqlite3"),
+		":memory:":                       ":memory:",
+		"file:my.sqlite3?mode=ro":        "file:my.sqlite3?mode=ro",
+	} {
+		if got := saved(t, file, database, ""); got != want {
+			t.Errorf("%s should be saved as %s, got %s", database, want, got)
+		}
 	}
 }

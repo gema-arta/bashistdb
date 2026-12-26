@@ -21,6 +21,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 // exportFields is a struct used to export some
@@ -67,10 +69,23 @@ func readConfFile() error {
 	return nil
 }
 
+// absolute returns the path of a database such that it does not depend on the
+// current directory. SQLite has names for databases that are no paths.
+func absolute(database string) (string, error) {
+	if database == ":memory:" || strings.HasPrefix(database, "file:") {
+		return database, nil
+	}
+	return filepath.Abs(database)
+}
+
 // Write configuration file using proper JSON encoding.
 func writeConfFile() error {
+	path, err := absolute(Database)
+	if err != nil {
+		return err
+	}
 	conf := exportFields{
-		Database: Database,
+		Database: path,
 		Remote:   remote,
 		Port:     port,
 		Key:      string(Key),
