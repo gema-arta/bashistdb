@@ -22,11 +22,29 @@ type Match struct {
 	Index int
 }
 
+// wordReplacer replaces common shell separators with spaces for tokenization.
+var wordReplacer = strings.NewReplacer(
+	"/", " ",
+	"=", " ",
+	":", " ",
+	";", " ",
+	"|", " ",
+	"\"", " ",
+	"'", " ",
+	"[", " ",
+	"]", " ",
+	"(", " ",
+	")", " ",
+	"{", " ",
+	"}", " ",
+)
+
 // damerauLevenshtein computes the Optimal String Alignment distance between two strings,
 // which counts insertions, deletions, substitutions, and transpositions of adjacent
-// characters as single edits.
+// characters (runes) as single edits.
 func damerauLevenshtein(a, b string) int {
-	la, lb := len(a), len(b)
+	ra, rb := []rune(a), []rune(b)
+	la, lb := len(ra), len(rb)
 	if la == 0 {
 		return lb
 	}
@@ -46,7 +64,7 @@ func damerauLevenshtein(a, b string) int {
 	for i := 1; i <= la; i++ {
 		for j := 1; j <= lb; j++ {
 			cost := 1
-			if a[i-1] == b[j-1] {
+			if ra[i-1] == rb[j-1] {
 				cost = 0
 			}
 			d[i][j] = min(
@@ -54,7 +72,7 @@ func damerauLevenshtein(a, b string) int {
 				d[i][j-1]+1,
 				d[i-1][j-1]+cost,
 			)
-			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
 				d[i][j] = min(d[i][j], d[i-2][j-2]+cost)
 			}
 		}
@@ -67,23 +85,7 @@ func damerauLevenshtein(a, b string) int {
 //
 //	`git commit -am "[OPS-2453] fix"` -> ["git", "commit", "am", "OPS-2453", "OPS", "2453", "fix"]
 func splitWords(s string) []string {
-	// Replace common separators with spaces
-	replacer := strings.NewReplacer(
-		"/", " ",
-		"=", " ",
-		":", " ",
-		";", " ",
-		"|", " ",
-		"\"", " ",
-		"'", " ",
-		"[", " ",
-		"]", " ",
-		"(", " ",
-		")", " ",
-		"{", " ",
-		"}", " ",
-	)
-	s = replacer.Replace(s)
+	s = wordReplacer.Replace(s)
 
 	raw := strings.Fields(s)
 	var words []string
@@ -143,20 +145,23 @@ func scoreTokenAgainstWord(token, word string) (int, bool) {
 		return scoreExactWord, true
 	}
 
+	tRunes := []rune(tLower)
+	wRunes := []rune(wLower)
+
 	// Prefix match (token is a prefix of word)
 	if strings.HasPrefix(wLower, tLower) {
 		// Bonus for covering more of the word
-		coverage := len(token) * 100 / len(word)
+		coverage := len(tRunes) * 100 / len(wRunes)
 		return scorePrefixBase + coverage/5, true
 	}
 
 	// Substring match (token appears inside word)
-	if len(token) >= 2 && strings.Contains(wLower, tLower) {
+	if len(tRunes) >= 2 && strings.Contains(wLower, tLower) {
 		return scoreContains, true
 	}
 
 	// Edit distance match (typo tolerance)
-	maxDist := maxEditDistance(len(token))
+	maxDist := maxEditDistance(len(tRunes))
 	if maxDist > 0 {
 		dist := damerauLevenshtein(tLower, wLower)
 		if dist <= maxDist {
@@ -165,10 +170,10 @@ func scoreTokenAgainstWord(token, word string) (int, bool) {
 		// Also try prefix edit distance for longer words.
 		// This handles truncated+typo input like "srti" matching "strip":
 		// try word prefixes from len(token) to len(token)+maxDist chars.
-		if len(wLower) > len(tLower) {
-			end := min(len(tLower)+maxDist, len(wLower))
-			for pl := len(tLower); pl <= end; pl++ {
-				dist = damerauLevenshtein(tLower, wLower[:pl])
+		if len(wRunes) > len(tRunes) {
+			end := min(len(tRunes)+maxDist, len(wRunes))
+			for pl := len(tRunes); pl <= end; pl++ {
+				dist = damerauLevenshtein(tLower, string(wRunes[:pl]))
 				if dist <= maxDist {
 					return scoreEditBase + (maxDist-dist)*5, true
 				}
@@ -179,10 +184,8 @@ func scoreTokenAgainstWord(token, word string) (int, bool) {
 	return 0, false
 }
 
-// scoreToken scores a search token against a target command by finding the
-// best-matching word in the target.
-func scoreToken(token, target string) (int, bool) {
-	words := splitWords(target)
+// scoreTokenWords scores a search token against pre-split target words.
+func scoreTokenWords(token string, words []string) (int, bool) {
 	bestScore := 0
 	matched := false
 
@@ -205,9 +208,10 @@ func Score(pattern, target string) (int, bool) {
 		return 0, true
 	}
 
+	words := splitWords(target)
 	totalScore := 0
 	for _, token := range tokens {
-		s, ok := scoreToken(token, target)
+		s, ok := scoreTokenWords(token, words)
 		if !ok {
 			return 0, false
 		}

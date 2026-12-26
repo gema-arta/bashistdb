@@ -15,6 +15,8 @@ func TestDamerauLevenshtein(t *testing.T) {
 		{"comit", "commit", 1},   // deletion
 		{"committ", "commit", 1}, // insertion
 		{"kitten", "sitting", 3},
+		{"привет", "привте", 1}, // Unicode transposition (runes, not bytes)
+		{"тест", "текст", 1},    // Unicode insertion
 	}
 	for _, tt := range tests {
 		got := damerauLevenshtein(tt.a, tt.b)
@@ -91,6 +93,7 @@ func TestScore(t *testing.T) {
 		{"OPS", `git commit -am "[OPS-2453]"`, true}, // word split match
 		{"ops", "ag topics", false},                  // should NOT match (not a word match)
 		{"ops", "gcloud projects list", false},       // should NOT match
+		{"привте", "echo привет мир", true},          // Cyrillic typo tolerance
 	}
 	for _, tt := range tests {
 		score, matched := Score(tt.pattern, tt.target)
