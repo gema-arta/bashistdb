@@ -119,66 +119,75 @@ func ClientMode() error {
 	if lowmem {
 		conf.Log.Debug.Println("Lowmem build.")
 	}
-	conf.Log.Debug.Println("Connecting to: ", conf.Address)
-	conn, err := net.Dial("tcp", conf.Address)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = conn.Close() }()
-
-	var msg Message
 
 	switch conf.Operation {
 	case conf.OP_IMPORT: // If Operation == OP_IMPORT, attempt to read from Stdin
-		r := bufio.NewReader(os.Stdin)
-		history, err := io.ReadAll(r)
+		history, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			return err
 		}
-
-		msg = Message{Type: HISTORY, Payload: history, User: conf.User,
+		reply, err := exchange(Message{Type: HISTORY, Payload: history, User: conf.User,
 			Hostname: conf.Hostname, ShellPID: os.Getenv("BASHISTDB_PID"),
-			Workdir: os.Getenv("BASHISTDB_CWD")}
-
-		conf.Log.Info.Println("Sent history.")
+			Workdir: os.Getenv("BASHISTDB_CWD")})
+		if err != nil {
+			return err
+		}
+		conf.Log.Info.Println("Received:", string(reply.Payload))
 	case conf.OP_QUERY:
-		msg = Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams}
+		reply, err := exchange(Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams})
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(reply.Payload))
 	default:
 		return errors.New("unknown function")
 	}
+	return nil
+}
 
+// exchange sends a message to the server and returns the reply. If the server
+// replies with an error, that is the error returned.
+func exchange(msg Message) (Message, error) {
 	msg.Version = version.Version
+	// This takes a while. Do it before the server starts waiting for us.
+	encrypted, err := encrypt(msg)
+	if err != nil {
+		return Message{}, err
+	}
+
+	conf.Log.Debug.Println("Connecting to: ", conf.Address)
+	conn, err := net.Dial("tcp", conf.Address)
+	if err != nil {
+		return Message{}, err
+	}
+	defer func() { _ = conn.Close() }()
 
 	_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	if err := encryptDispatch(conn, msg); err != nil {
-		return err
+	if err := dispatch(conn, encrypted); err != nil {
+		return Message{}, err
 	}
 	conf.Log.Info.Println("Sent request.")
 
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
-	reply, err := receiveDecrypt(conn)
+	encrypted, err = receive(conn)
 	if err != nil {
 		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-			return fmt.Errorf("server did not respond within 60 seconds")
+			return Message{}, errors.New("server did not respond within 60 seconds")
 		}
-		return err
+		return Message{}, err
+	}
+	reply, err := decrypt(encrypted)
+	if err != nil {
+		return Message{}, err
 	}
 
 	if reply.Version != version.Version {
 		conf.Log.Info.Println("Server runs different bashistdb version from client:", reply.Version)
 	}
-
 	if reply.Error {
-		return errors.New(string(reply.Payload))
+		return Message{}, errors.New(string(reply.Payload))
 	}
-
-	switch reply.Type {
-	case RESULT:
-		fmt.Println(string(reply.Payload))
-	case LOGINFO:
-		conf.Log.Info.Println("Received:", string(reply.Payload))
-	}
-	return nil
+	return reply, nil
 }
 
 // handleConn is the server code that handles clients (reads message type and performs relevant operation)
@@ -188,7 +197,12 @@ func handleConn(conn net.Conn) {
 	// Deadline for reading the client message.
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 
-	msg, err := receiveDecrypt(conn)
+	encrypted, err := receive(conn)
+	if err != nil {
+		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
+		return
+	}
+	msg, err := decrypt(encrypted)
 	if err != nil {
 		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
 		return
@@ -232,15 +246,19 @@ func handleConn(conn net.Conn) {
 			msg.Type, msg.QParams.Command, msg.QParams.User, msg.QParams.Host, msg.QParams.Format)
 	}
 
-	// Deadline for writing the reply.
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-
 	reply := Message{Type: RESULT, Payload: result, Version: version.Version}
 	if msg.Type == HISTORY {
 		reply.Type = LOGINFO
 	}
 	reply.Error = failed
-	if err := encryptDispatch(conn, reply); err != nil {
+	encrypted, err = encrypt(reply)
+	if err != nil {
+		conf.Log.Println(err)
+		return
+	}
+	// Deadline for writing the reply.
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := dispatch(conn, encrypted); err != nil {
 		conf.Log.Println(err)
 	}
 }

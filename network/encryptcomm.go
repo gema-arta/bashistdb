@@ -1,5 +1,3 @@
-//go:build !lowmem
-
 // Copyright (c) 2015-2026, Marios Andreopoulos.
 //
 // This file is part of bashistdb.
@@ -24,72 +22,57 @@ import (
 	"encoding/gob"
 	"io"
 	"net"
+	"runtime/debug"
 
 	"github.com/andmarios/crypto/nacl/saltsecret"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 )
 
-// lowmem tells whether this is a lowmem build.
-const lowmem = false
+// A message travels like this:
+//
+//	msg -> [GOB] -> [ENCRYPT] -> [GOB] -> (network) -> [de-GOB] -> [DECRYPT] -> [de-GOB] -> msg
+//
+// The inner gob turns the message into bytes to encrypt, the outer one tells
+// the receiver where the encrypted bytes end.
 
-func encryptDispatch(conn net.Conn, m Message) error {
-	// We want to sent encrypted data.
-	// In order to encrypt, we need to first serialize the message.
-	// In order to sent/receive hassle free, we need to serialize the encrypted message
-	// So: msg -> [GOB] -> [ENCRYPT] -> [GOB] -> (dispatch)
-
-	// Create encrypter
-	var encMsg bytes.Buffer
-	encrypter, err := saltsecret.NewWriter(&encMsg, conf.Key, saltsecret.ENCRYPT, true)
-	if err != nil {
-		return err
+// encrypt serializes and encrypts a message.
+func encrypt(m Message) ([]byte, error) {
+	if lowmem {
+		defer debug.FreeOSMemory()
 	}
-
-	// Serialize message
-	enc := gob.NewEncoder(encrypter)
-	if err = enc.Encode(m); err != nil {
-		return err
+	var plain bytes.Buffer
+	if err := gob.NewEncoder(&plain).Encode(m); err != nil {
+		return nil, err
 	}
-
-	// Flush encrypter to actuall encrypt the message
-	if err = encrypter.Flush(); err != nil {
-		return err
-	}
-
-	// Serialize encrypted message and dispatch it
-	dispatch := gob.NewEncoder(conn)
-	if err = dispatch.Encode(encMsg.Bytes()); err != nil {
-		return err
-	}
-
-	return nil
+	return saltsecret.New(conf.Key, true).Encrypt(plain.Bytes())
 }
 
-func receiveDecrypt(conn net.Conn) (Message, error) {
-	// Our work is:
-	// (receive) -> [de-GOB] -> [DECRYPT] -> [de-GOB] -> msg
-
-	// Receive data and de-serialize to get the encrypted message
-	encMsg := new([]byte)
-	receive := gob.NewDecoder(io.LimitReader(conn, maxEncryptedMessageSize))
-	if err := receive.Decode(encMsg); err != nil {
-		return Message{}, err
+// decrypt is the reverse of encrypt. It fails if the message was encrypted with
+// another key.
+func decrypt(encrypted []byte) (Message, error) {
+	if lowmem {
+		defer debug.FreeOSMemory()
 	}
-
-	// Create decrypter and pass it the encrypted message
-	r := bytes.NewReader(*encMsg)
-	decrypter, err := saltsecret.NewReader(r, conf.Key, saltsecret.DECRYPT, false)
+	plain, err := saltsecret.New(conf.Key, false).Decrypt(encrypted)
 	if err != nil {
 		return Message{}, err
 	}
-
-	// Read unencrypted serialized message and de-serialize it
-	msg := new(Message)
-	dec := gob.NewDecoder(decrypter)
-	if err = dec.Decode(msg); err != nil {
+	var m Message
+	if err := gob.NewDecoder(bytes.NewReader(plain)).Decode(&m); err != nil {
 		return Message{}, err
 	}
+	return m, nil
+}
 
-	return *msg, nil
+// dispatch sends an encrypted message.
+func dispatch(conn net.Conn, encrypted []byte) error {
+	return gob.NewEncoder(conn).Encode(encrypted)
+}
+
+// receive reads an encrypted message.
+func receive(conn net.Conn) ([]byte, error) {
+	var encrypted []byte
+	err := gob.NewDecoder(io.LimitReader(conn, maxEncryptedMessageSize)).Decode(&encrypted)
+	return encrypted, err
 }
