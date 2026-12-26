@@ -20,6 +20,7 @@ package network
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/gob"
 	"errors"
 	"fmt"
@@ -95,6 +96,7 @@ func decrypt(ctx context.Context, encrypted []byte) (Message, error) {
 	if err := gob.NewDecoder(bytes.NewReader(plain)).Decode(&m); err != nil {
 		return Message{}, err
 	}
+	m.id = int64(binary.BigEndian.Uint64(encrypted)) // It starts with the nonce.
 	return m, nil
 }
 

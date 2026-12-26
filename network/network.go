@@ -58,6 +58,8 @@ type Message struct {
 	// It rides on the usual message type so that older clients, which do not
 	// know the flag, keep handling the payload as they always did.
 	Error bool
+
+	id int64 // Tells requests apart. It does not travel with the message; see replay.go.
 }
 
 var db database.Database
@@ -226,6 +228,11 @@ func handleConn(conn *visitor, trust func() bool) {
 		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
 		return
 	}
+	first, firstErr := firstTime(msg)
+	if firstErr == nil && !first {
+		conf.Log.Info.Printf("Refused a request that was here before. Somebody may have recorded it. [%s]\n", conn.RemoteAddr())
+		return
+	}
 	if !trust() {
 		return
 	}
@@ -253,8 +260,11 @@ func handleConn(conn *visitor, trust func() bool) {
 	// An error is reported as such, so that clients fail instead of printing it as a result.
 	var result []byte
 	failed := false
-	switch msg.Type {
-	case HISTORY:
+	switch {
+	case firstErr != nil:
+		conf.Log.Info.Println("ERROR:", firstErr.Error())
+		result, failed = []byte(firstErr.Error()), true
+	case msg.Type == HISTORY:
 		r := bufio.NewReader(bytes.NewReader(msg.Payload))
 		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir)
 		if err != nil {
@@ -264,7 +274,7 @@ func handleConn(conn *visitor, trust func() bool) {
 			conf.Log.Info.Println("Client sent history: ", res)
 			result = []byte(res)
 		}
-	case QUERY:
+	case msg.Type == QUERY:
 		result, err = db.RunQuery(msg.QParams)
 		if err != nil {
 			conf.Log.Info.Println("ERROR:", err.Error())

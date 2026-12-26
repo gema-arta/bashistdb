@@ -139,6 +139,13 @@ if you are interested for a higher lever wrapper for golang's crypto/nacl/secret
 Each request brings along a random key for its reply, so that the slow key derivation
 is only needed once.
 
+Those who can listen to your network can not read a request, but they could record it
+and send it again. So the server takes each request once; it remembers those that change
+the history in its database, about 14MB for a million of them. It knows nothing of
+requests from before it had this protection, or from another server with the same
+passphrase, and can not tell if somebody held back a request to deliver it later. Set a new
+passphrase after you upgrade the server, and use one passphrase for each server.
+
 1: By default the server listens on all network interfaces. `-listen ADDRESS`
 keeps it to one address, for example `-listen 127.0.0.1`. The address can also
 come from the BASHISTDB_LISTEN environment variable or the configuration file.
