@@ -72,14 +72,26 @@ func NewWithPath(path string) (Database, error) {
 	return New()
 }
 
+func sqliteDSN(path string) string {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	if path == ":memory:" {
+		return path + sep + "_busy_timeout=5000"
+	}
+	return path + sep + "_busy_timeout=5000&_journal_mode=WAL"
+}
+
 // New returns a new Database instance. It gets the filename for the
 // database from the configuration package. A database without a schema gets
 // one. An existing one is migrated if it has an older schema version than
 // current.
 func New() (Database, error) {
 	// SQLite3 provides concurrency in the library level, thus we don't
-	// need to implement locking.
-	db, err := sql.Open("sqlite3", conf.Database)
+	// need to implement locking. WAL mode and busy_timeout help concurrent
+	// shells and server handlers avoid SQLITE_BUSY errors.
+	db, err := sql.Open("sqlite3", sqliteDSN(conf.Database))
 	if err != nil {
 		return Database{}, err
 	}
@@ -229,6 +241,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	if err != nil {
 		return "", fmt.Errorf("begin transaction: %w", err)
 	}
+	defer func() { _ = tx.Rollback() }()
 	stmt := tx.Stmt(d.insert)
 	total, failed := 0, 0
 	var once sync.Once
@@ -264,11 +277,15 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 		return "", err
 	}
 
-	for {
+	eof := false
+	for !eof {
 		historyLine, err := r.ReadString('\n')
 		if err != nil {
 			if err == io.EOF {
-				break
+				if historyLine == "" {
+					break
+				}
+				eof = true
 			} else {
 				return "", errors.New("Error while reading stdin: " + err.Error())
 			}
@@ -368,6 +385,9 @@ var connLog struct {
 	last time.Time
 }
 
+// rdnsSem bounds concurrent reverse DNS lookups triggered by LogConn.
+var rdnsSem = make(chan struct{}, 8)
+
 // LogConn logs the remote's IP address and connection time into connlog table.
 // Also if it can't find a reverse lookup for the IP address inside table rlookup,
 // it performs it asynchronously. Reverse lookup may fail, but we don't care.
@@ -389,23 +409,28 @@ func (d Database) LogConn(remote net.Addr) error {
 	if err != nil {
 		return err
 	}
-	// Perform a reverse lookup if needed.
-	go func() {
-		var rip string
-		lookupErr := d.QueryRow("SELECT ip FROM rlookup WHERE ip LIKE ?", ip).Scan(&rip)
-		if lookupErr == sql.ErrNoRows {
-			if addr, lookupErr := net.LookupAddr(ip); lookupErr == nil {
-				_, lookupErr = d.Exec(`INSERT INTO rlookup(ip, reverse)
+	// Perform a reverse lookup if needed without spawning unbounded goroutines.
+	select {
+	case rdnsSem <- struct{}{}:
+		go func() {
+			defer func() { <-rdnsSem }()
+			var rip string
+			lookupErr := d.QueryRow("SELECT ip FROM rlookup WHERE ip = ?", ip).Scan(&rip)
+			if lookupErr == sql.ErrNoRows {
+				if addr, lookupErr := net.LookupAddr(ip); lookupErr == nil {
+					_, lookupErr = d.Exec(`INSERT INTO rlookup(ip, reverse)
                                                            VALUES(? ,?)`,
-					ip, strings.Join(addr, ","))
-				if lookupErr != nil {
-					log.Info.Println(lookupErr)
+						ip, strings.Join(addr, ","))
+					if lookupErr != nil {
+						log.Info.Println(lookupErr)
+					}
 				}
+			} else if lookupErr != nil {
+				log.Info.Println(lookupErr)
 			}
-		} else if lookupErr != nil {
-			log.Info.Println(lookupErr)
-		}
-	}()
+		}()
+	default:
+	}
 	return nil
 }
 

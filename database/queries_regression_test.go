@@ -93,3 +93,92 @@ func TestContentQuerySameSecondNeighbours(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultQueryRegex(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	if _, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(
+		"  1  2015-10-12T12:00:00+0000 git commit -m fix\n"+
+			"  2  2015-10-12T12:00:01+0000 git status\n"+
+			"  3  2015-10-12T12:00:02+0000 echo hello\n",
+	)), "user", "host", "42", "/work/app"); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		qp   conf.QueryParams
+		want string
+	}{
+		{
+			name: "plain regex",
+			qp:   conf.QueryParams{Type: conf.QUERY, User: "user", Host: "host", Command: `^git (commit|status)`, Regex: true, Format: conf.FORMAT_COMMAND_LINE},
+			want: "1 git commit -m fix\n2 git status",
+		},
+		{
+			name: "unique regex with session and workdir filters",
+			qp:   conf.QueryParams{Type: conf.QUERY, User: "user", Host: "host", Command: `commit`, Regex: true, Unique: true, Session: "42", Workdir: "%app%", Format: conf.FORMAT_COMMAND_LINE},
+			want: "1 git commit -m fix",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := db.DefaultQuery(tt.qp)
+			if err != nil {
+				t.Fatalf("DefaultQuery failed: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("wanted %q, got %q", tt.want, string(got))
+			}
+		})
+	}
+}
+
+func TestContentQueryRegexAndOverlap(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	loadHistory(t, db, sameSecondHistory)
+
+	// Regex with filters should succeed without extra SQL args.
+	qp := conf.QueryParams{
+		Type:          conf.QUERY_CONTENT,
+		User:          "user",
+		Host:          "host",
+		Command:       `echo (second|third)`,
+		Regex:         true,
+		BeforeContent: 1,
+		AfterContent:  1,
+		Format:        conf.FORMAT_COMMAND_LINE,
+	}
+	got, err := db.ContentQuery(qp)
+	if err != nil {
+		t.Fatalf("ContentQuery regex failed: %v", err)
+	}
+	const want = "1 echo first\n2 echo second\n3 echo third\n4 echo fourth"
+	if string(got) != want {
+		t.Errorf("overlapping content windows should merge cleanly.\nWanted: %q\nGot   : %q", want, string(got))
+	}
+}
+
+func TestAddFromBufferWithoutTrailingNewline(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+
+	in := "  1  2015-10-12T12:00:00+0000 echo first\n  2  2015-10-12T12:00:01+0000 echo last"
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(in)), "user", "host", "", "")
+	if err != nil {
+		t.Fatal("AddFromBuffer failed:", err)
+	}
+	const wantStats = "Processed 2 entries, successful 2, failed 0."
+	if stats != wantStats {
+		t.Errorf("wrong stats: wanted %q, got %q", wantStats, stats)
+	}
+	got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "1 echo first\n2 echo last"
+	if string(got) != want {
+		t.Errorf("wanted %q, got %q", want, string(got))
+	}
+}

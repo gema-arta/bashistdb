@@ -137,30 +137,33 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	// to anything but the DefaultQuery
 	var regex *regexp.Regexp
 	var err error
-	commandQuery := "AND command LIKE ?" // This is used for normal searches. Fast.
+	commandQuery := `AND command LIKE ? ESCAPE '\'` // This is used for normal searches. Fast.
 	if qp.Regex {
 		regex, err = regexp.Compile(qp.Command)
 		if err != nil {
 			return []byte{}, err
 		}
-		commandQuery = "" // For PCRE we do the search, so we want everything. Slow.
+		commandQuery = "" // For regex we filter in Go, so we fetch matching user/host rows.
 	}
 
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
+	args := []interface{}{qp.User, qp.Host}
+	if !qp.Regex {
+		args = append(args, qp.Command)
+	}
+	args = append(args, filterArgs...)
 
 	var rows *sql.Rows
 	switch qp.Unique {
 	case true:
 		// Each command by its most recent execution (SQLite's MAX() rule, see LastK).
-		args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
 		rows, err = d.Query(`SELECT rowid, * FROM history
-                                        WHERE user LIKE ? AND host LIKE ? `+commandQuery+` ESCAPE '\'`+filterClause+`
+                                        WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
                                         GROUP BY command HAVING datetime = MAX(datetime) ORDER BY datetime ASC, rowid ASC`,
 			args...)
 	default:
-		args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
 		rows, err = d.Query(`SELECT rowid, * FROM history
-                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+` ESCAPE '\'`+filterClause,
+                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause,
 			args...)
 	}
 	if err != nil {
@@ -344,22 +347,27 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 	// Using Goland regexp library. Check DefaultQuery() for more info.
 	var regex *regexp.Regexp
 	var err error
-	commandQuery := "AND command LIKE ?" // This is used for normal searches. Fast.
+	commandQuery := `AND command LIKE ? ESCAPE '\'` // This is used for normal searches. Fast.
 	if qp.Regex {
 		regex, err = regexp.Compile(qp.Command)
 		if err != nil {
 			return []byte{}, err
 		}
-		commandQuery = "" // For PCRE we do the search, so we want everything. Slow.
+		commandQuery = "" // For regex we filter in Go, so we fetch matching user/host rows.
 	}
 
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 
-	// Stage 1: find matches and get their rowid and datetime
-	var rows *sql.Rows
-	stage1Args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
-	rows, err = d.Query(`SELECT rowid, datetime, command FROM history
-                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+` ESCAPE '\'`+filterClause,
+	// Stage 1: find matches and get their rowid and datetime in chronological order
+	// so Stage 3 can merge overlapping context windows reliably.
+	stage1Args := []interface{}{qp.User, qp.Host}
+	if !qp.Regex {
+		stage1Args = append(stage1Args, qp.Command)
+	}
+	stage1Args = append(stage1Args, filterArgs...)
+	rows, err := d.Query(`SELECT rowid, datetime, command FROM history
+                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
+                                         ORDER BY datetime ASC, rowid ASC`,
 		stage1Args...)
 
 	if err != nil {
@@ -403,7 +411,7 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 		beforeArgs = append(beforeArgs, qp.BeforeContent+1)
 		beforeRows, err := d.Query(`SELECT rowid, datetime FROM
                                       (SELECT rowid, datetime FROM history
-	                                     WHERE datetime <= ? AND (datetime < ? OR rowid <= ?) AND user LIKE ? AND host LIKE ? ESCAPE '\'`+filterClause+`
+	                                     WHERE datetime <= ? AND (datetime < ? OR rowid <= ?) AND user LIKE ? AND host LIKE ?`+filterClause+`
                                          ORDER BY datetime DESC, rowid DESC LIMIT ?)
                                       ORDER BY datetime ASC, rowid ASC`,
 			beforeArgs...) // Here we include current query to before
@@ -430,7 +438,7 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 			afterArgs := append([]interface{}{v.t, v.t, v.rowid, qp.User, qp.Host}, filterArgs...)
 			afterArgs = append(afterArgs, qp.AfterContent)
 			afterRows, err := d.Query(`SELECT rowid, datetime FROM history
-	                                         WHERE datetime >= ? AND (datetime > ? OR rowid > ?) AND user LIKE ? AND host LIKE ? ESCAPE '\'`+filterClause+`
+	                                         WHERE datetime >= ? AND (datetime > ? OR rowid > ?) AND user LIKE ? AND host LIKE ?`+filterClause+`
                                              ORDER BY datetime ASC, rowid ASC LIMIT ?`,
 				afterArgs...)
 			if err != nil {
