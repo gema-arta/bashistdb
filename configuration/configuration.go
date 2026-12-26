@@ -363,6 +363,11 @@ func setParseFlags() {
 	flag.StringVar(&session, "session", session, "filter by shell session PID")
 	flag.StringVar(&workdirQuery, "workdir", workdirQuery, "filter by working directory")
 	flag.BoolVar(&fuzzySet, "F", fuzzySet, "fuzzy search")
+	// The usage text shows defaults; keep a passphrase that came from the
+	// environment or the configuration file out of it.
+	for _, name := range []string{"k", "key"} {
+		flag.Lookup(name).DefValue = ""
+	}
 	flag.Parse()
 }
 

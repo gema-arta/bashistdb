@@ -34,6 +34,7 @@ if the test passed from the codepaths you would expect.
 package configuration
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -366,6 +367,24 @@ func TestNegativeVerbosityStaysSilent(t *testing.T) {
 	}
 	if Log.Info.Writer() != io.Discard {
 		t.Error("a negative verbosity level should not turn logging on")
+	}
+}
+
+// A mistyped flag prints the usage; the passphrase must not come with it.
+func TestUsageHidesPassphrase(t *testing.T) {
+	resetFlags("cmd")
+	passphrase = "s3cret-pass"
+	setParseFlags()
+
+	var usage bytes.Buffer
+	flag.CommandLine.SetOutput(&usage)
+	flag.PrintDefaults()
+
+	if strings.Contains(usage.String(), "s3cret-pass") {
+		t.Errorf("the usage text should not show the passphrase, got:\n%s", usage.String())
+	}
+	if passphrase != "s3cret-pass" {
+		t.Errorf("the passphrase set by the environment or the file should stay in use, got %q", passphrase)
 	}
 }
 
