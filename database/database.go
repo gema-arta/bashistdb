@@ -23,6 +23,7 @@ package database
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -334,7 +335,18 @@ const (
 // If it fails, a part of a long import may be in the database already. It does
 // no harm to import the same entries again.
 func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir string) (stats string, e error) {
-	tx, err := d.Begin()
+	conn, err := d.Conn(context.Background())
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = conn.Close() }()
+	resetCache, err := useImportCache(conn)
+	if err != nil {
+		return "", err
+	}
+	defer resetCache()
+
+	tx, err := conn.BeginTx(context.Background(), nil)
 	if err != nil {
 		return "", fmt.Errorf("begin transaction: %w", err)
 	}
@@ -349,7 +361,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 			return fmt.Errorf("commit transaction: %w", err)
 		}
 		time.Sleep(writePause)
-		next, err := d.Begin()
+		next, err := conn.BeginTx(context.Background(), nil)
 		if err != nil {
 			return fmt.Errorf("begin transaction: %w", err)
 		}
