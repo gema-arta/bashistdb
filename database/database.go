@@ -58,12 +58,9 @@ type statements struct {
 }
 
 // NewWithPath creates a new Database using the given path instead of conf.Database.
-// This is primarily useful for tests that need an in-memory database.
+// The client keeps undelivered commands in such a database, and tests use it too.
 func NewWithPath(path string) (Database, error) {
-	originalDB := conf.Database
-	conf.Database = path
-	defer func() { conf.Database = originalDB }()
-	return New()
+	return open(path)
 }
 
 // busyTimeout is how long to wait for other processes to release the database.
@@ -115,13 +112,17 @@ func createPrivate(path string) error {
 // one. An existing one is migrated if it has an older schema version than
 // current.
 func New() (Database, error) {
-	if err := createPrivate(conf.Database); err != nil {
+	return open(conf.Database)
+}
+
+func open(path string) (Database, error) {
+	if err := createPrivate(path); err != nil {
 		return Database{}, err
 	}
 	// SQLite3 provides concurrency in the library level, thus we don't
 	// need to implement locking. WAL mode and busy_timeout help concurrent
 	// shells and server handlers avoid SQLITE_BUSY errors.
-	db, err := sql.Open("sqlite3", sqliteDSN(conf.Database))
+	db, err := sql.Open("sqlite3", sqliteDSN(path))
 	if err != nil {
 		return Database{}, err
 	}

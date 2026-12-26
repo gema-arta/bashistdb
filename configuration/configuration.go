@@ -22,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -440,6 +441,8 @@ func parse() error {
 		// An IPv6 literal needs brackets around it; a bracketed one is
 		// accepted as before.
 		Address = net.JoinHostPort(strings.Trim(remote, "[]"), port)
+		// One for each server, or else commands could end up at the wrong one.
+		Outbox = os.Getenv("HOME") + "/.bashistdb.outbox-" + url.QueryEscape(Address) + ".sqlite3"
 	default:
 		Mode = MODE_LOCAL
 	}

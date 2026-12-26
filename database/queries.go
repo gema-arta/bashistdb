@@ -361,6 +361,54 @@ func (d Database) DeleteRows(qp conf.QueryParams) ([]byte, error) {
 	return []byte("No errors during deletion."), nil
 }
 
+// HandOver passes the oldest entries, up to limit of them, to deliver in the
+// export format. If that succeeds it deletes them. It returns their number.
+func (d Database) HandOver(limit int, deliver func(export []byte) error) (int, error) {
+	rows, err := d.Query(`SELECT `+historyColumns+` FROM history ORDER BY datetime ASC, rowid ASC LIMIT ?`, limit)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	var entries []entry
+	export := result.New(conf.FORMAT_EXPORT)
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return 0, fmt.Errorf("scan error in HandOver: %w", err)
+		}
+		entries = append(entries, e)
+		e.addTo(export)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("rows iteration error in HandOver: %w", err)
+	}
+	if len(entries) == 0 {
+		return 0, nil
+	}
+
+	if err := deliver(export.Formatted()); err != nil {
+		return 0, err
+	}
+
+	tx, err := d.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Another process may have deleted some of the entries by now, and their row
+	// ids may belong to new ones. The primary key tells for sure.
+	stmt, err := tx.Prepare(`DELETE FROM history WHERE user=? AND host=? AND command=? AND datetime=?`)
+	if err != nil {
+		return 0, err
+	}
+	for _, e := range entries {
+		if _, err := stmt.Exec(e.user, e.host, e.command, e.t.UTC()); err != nil {
+			return 0, err
+		}
+	}
+	return len(entries), tx.Commit()
+}
+
 // ContentQuery returns matches of a row plus rows before or after the match.
 // Think of it as grep -A(fter) / -B(efore) / -C(ontent)
 // It works on 4 stages:

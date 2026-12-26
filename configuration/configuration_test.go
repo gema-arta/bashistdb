@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -325,6 +326,24 @@ func TestParseReportsErrors(t *testing.T) {
 	Parse()
 	if Mode != MODE_ERROR || Error == nil {
 		t.Errorf("bad flags should end in MODE_ERROR with a reason, got mode %d, error %v", Mode, Error)
+	}
+}
+
+// Commands kept for one server must not end up at another.
+func TestEachServerHasItsOwnOutbox(t *testing.T) {
+	seen := make(map[string]string)
+	for _, server := range []string{"10.0.0.1", "10.0.0.2", "::1"} {
+		resetFlags("cmd", "-r", server)
+		if err := parse(); err != nil {
+			t.Fatal(err)
+		}
+		if name := filepath.Base(Outbox); !strings.HasPrefix(name, ".bashistdb.outbox-") || strings.ContainsAny(name, ":[]") {
+			t.Errorf("%q does not make a good file name", name)
+		}
+		if other, ok := seen[Outbox]; ok {
+			t.Errorf("%s and %s share the outbox %s", server, other, Outbox)
+		}
+		seen[Outbox] = server
 	}
 }
 

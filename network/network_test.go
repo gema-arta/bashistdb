@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,5 +212,82 @@ func TestAnnouncedSizeTakesNoMemory(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if got := after.TotalAlloc - before.TotalAlloc; got > 5<<20 {
 		t.Errorf("the server should allocate memory for what it receives, not for what is announced; it took %d MiB", got>>20)
+	}
+}
+
+// importHistory runs the client as the prompt does: with a line of history as stdin.
+func importHistory(t *testing.T, history, workdir string) error {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stdin")
+	if err := os.WriteFile(path, []byte(history), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = stdin; _ = f.Close() }()
+	t.Setenv("BASHISTDB_PID", "42")
+	t.Setenv("BASHISTDB_CWD", workdir)
+	conf.User, conf.Hostname, conf.Operation = "user", "host", conf.OP_IMPORT
+	return ClientMode()
+}
+
+func TestCommandsSurviveAnOutage(t *testing.T) {
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	l, err := net.Listen("tcp", "127.0.0.1:0") // An address where nothing listens any more.
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Address = l.Addr().String()
+	_ = l.Close()
+
+	for i, history := range []string{
+		"  1  2026-01-10T12:00:00+0000 for i in 1 2\ndo echo $i; done\n",
+		"  2  2026-01-10T12:00:01+0000 ls\n",
+	} {
+		if err := importHistory(t, history, "/down"); err == nil || !strings.Contains(err.Error(), conf.Outbox) {
+			t.Errorf("import %d should fail and tell where the command is kept, got: %v", i, err)
+		}
+	}
+
+	startServer(t)
+	if err := importHistory(t, "  3  2026-01-10T12:00:02+0000 back\n", "/up"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: "%", Host: "%", Command: "%%", Format: conf.FORMAT_LOG})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "2026-01-10T12:00:00+0000 user@host [/down] for i in 1 2\ndo echo $i; done\n" +
+		"2026-01-10T12:00:01+0000 user@host [/down] ls\n" +
+		"2026-01-10T12:00:02+0000 user@host [/up] back"
+	if string(got) != want {
+		t.Errorf("commands of the outage should arrive with the next one.\nWanted: %s\nGot   : %s", want, got)
+	}
+
+	outbox, err := database.NewWithPath(conf.Outbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = outbox.Close() }()
+	if n, err := outbox.HandOver(10, func([]byte) error { return nil }); n != 0 || err != nil {
+		t.Errorf("delivered commands should not be kept any longer, got %d, %v", n, err)
+	}
+}
+
+func TestNoOutboxWithoutAnOutage(t *testing.T) {
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	startServer(t)
+	if err := importHistory(t, "  1  2026-01-10T12:00:00+0000 ls\n", "/"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(conf.Outbox); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a delivered command needs no outbox, got: %v", err)
 	}
 }

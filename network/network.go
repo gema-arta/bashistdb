@@ -124,13 +124,20 @@ func ClientMode() error {
 		if err != nil {
 			return err
 		}
-		reply, err := exchange(Message{Type: HISTORY, Payload: history, User: conf.User,
+		msg := Message{Type: HISTORY, Payload: history, User: conf.User,
 			Hostname: conf.Hostname, ShellPID: os.Getenv("BASHISTDB_PID"),
-			Workdir: os.Getenv("BASHISTDB_CWD")})
+			Workdir: os.Getenv("BASHISTDB_CWD")}
+		reply, err := exchange(msg)
 		if err != nil {
-			return err
+			if keepErr := keep(msg); keepErr != nil {
+				return fmt.Errorf("%w; could not keep the commands for later either: %w", err, keepErr)
+			}
+			return fmt.Errorf("%w; the commands are kept in %s until the next import", err, conf.Outbox)
 		}
 		conf.Log.Info.Println("Received:", string(reply.Payload))
+		if err := sendKept(); err != nil {
+			return fmt.Errorf("could not send the commands kept from before: %w", err)
+		}
 	case conf.OP_QUERY:
 		reply, err := exchange(Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams})
 		if err != nil {
@@ -143,6 +150,10 @@ func ClientMode() error {
 	return nil
 }
 
+// dialTimeout is how long to wait for a server that does not answer. The system
+// would wait for minutes, while each prompt starts another client.
+const dialTimeout = 10 * time.Second
+
 // exchange sends a message to the server and returns the reply. If the server
 // replies with an error, that is the error returned.
 func exchange(msg Message) (Message, error) {
@@ -154,7 +165,7 @@ func exchange(msg Message) (Message, error) {
 	}
 
 	conf.Log.Debug.Println("Connecting to: ", conf.Address)
-	conn, err := net.Dial("tcp", conf.Address)
+	conn, err := net.DialTimeout("tcp", conf.Address, dialTimeout)
 	if err != nil {
 		return Message{}, err
 	}
