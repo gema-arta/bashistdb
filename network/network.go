@@ -145,7 +145,12 @@ func ClientMode() error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(reply.Payload))
+		out := bufio.NewWriter(os.Stdout)
+		_, _ = out.Write(reply.Payload)
+		_ = out.WriteByte('\n')
+		if err := out.Flush(); err != nil {
+			return fmt.Errorf("could not write the result: %w", err)
+		}
 	default:
 		return errors.New("unknown function")
 	}

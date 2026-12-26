@@ -332,3 +332,20 @@ func TestQueryDoesNotWaitForWriters(t *testing.T) {
 	_ = tx.Rollback()
 	expectLoggedConnections(t, 2)
 }
+
+func TestClientFailsIfItsResultCanNotBeWritten(t *testing.T) {
+	full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	if err != nil {
+		t.Skip("needs /dev/full")
+	}
+	defer func() { _ = full.Close() }()
+	setServerDB(t)
+	startServer(t)
+	conf.Operation, conf.QParams = conf.OP_QUERY, usersQuery.QParams
+	stdout := os.Stdout
+	os.Stdout = full
+	defer func() { os.Stdout = stdout }()
+	if err := ClientMode(); err == nil || !strings.Contains(err.Error(), "no space left") {
+		t.Errorf("a result that can not be written should be an error, got: %v", err)
+	}
+}
