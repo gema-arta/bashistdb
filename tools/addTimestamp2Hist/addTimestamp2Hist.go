@@ -17,7 +17,7 @@ import (
 	"github.com/andmarios/bashistdb/tools/addTimestamp2Hist/timestamp"
 )
 
-var home = os.Getenv("HOME")
+var home, _ = os.UserHomeDir()
 
 var (
 	historyFile = flag.String("f", home+"/.bash_history", "file to process")

@@ -49,7 +49,7 @@ fi
 //     also safe to run many times.
 func Apply(write bool) error {
 	// Setup bashrc for bashistdb (idempotent if already configured)
-	bashrc := os.Getenv("HOME") + "/.bashrc"
+	bashrc := conf.HomeDir() + "/.bashrc"
 	existing, err := os.ReadFile(bashrc)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("could not read bashrc: %w", err)
@@ -75,7 +75,7 @@ func Apply(write bool) error {
 
 	// Convert bash_history
 	if write {
-		return stampHistory(os.Getenv("HOME") + "/.bash_history")
+		return stampHistory(conf.HomeDir() + "/.bash_history")
 	}
 
 	return nil

@@ -41,6 +41,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -326,6 +327,30 @@ func TestParseReportsErrors(t *testing.T) {
 	Parse()
 	if Mode != MODE_ERROR || Error == nil {
 		t.Errorf("bad flags should end in MODE_ERROR with a reason, got mode %d, error %v", Mode, Error)
+	}
+}
+
+// Windows sets neither USER nor HOME.
+func TestIdentityWithoutUnixVariables(t *testing.T) {
+	t.Setenv("USER", "")
+	t.Setenv("USERNAME", "someone")
+	if got := userName(); got != "someone" {
+		t.Errorf("without USER the user name should come from USERNAME, got %q", got)
+	}
+	t.Setenv("USER", "joe")
+	if got := userName(); got != "joe" {
+		t.Errorf("USER should take precedence, got %q", got)
+	}
+
+	t.Setenv("HOME", "/somewhere")
+	if got := HomeDir(); got != "/somewhere" {
+		t.Errorf("HOME should take precedence, got %q", got)
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("HOME", "")
+		if got := HomeDir(); got == "" || got != os.Getenv("USERPROFILE") {
+			t.Errorf("without HOME the home directory should be the user profile, got %q", got)
+		}
 	}
 }
 

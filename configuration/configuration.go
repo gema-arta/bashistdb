@@ -19,6 +19,7 @@
 package configuration
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"net"
@@ -40,10 +41,10 @@ const (
 // We set them all here so we can copy this to test for resetting vars
 var (
 	// These are used as actual flagvars
-	database      = os.Getenv("HOME") + "/.bashistdb.sqlite3"
+	database      = HomeDir() + "/.bashistdb.sqlite3"
 	versionSet    = false
 	verbosity     = 0
-	user          = os.Getenv("USER")
+	user          = userName()
 	host, _       = os.Hostname()
 	serverSet     = false
 	remote        = os.Getenv("BASHISTDB_REMOTE")
@@ -87,9 +88,23 @@ var (
 	querySet = false
 	stdinSet = false
 	// Vars below can not be overriden by user
-	confFile      = os.Getenv("HOME") + "/.bashistdb.conf"
+	confFile      = HomeDir() + "/.bashistdb.conf"
 	foundConfFile = false
 )
+
+// HomeDir returns the home directory of the user. Windows does not set HOME.
+func HomeDir() string {
+	if home := os.Getenv("HOME"); home != "" {
+		return home
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+// userName returns the name of the user. Windows sets USERNAME instead of USER.
+func userName() string {
+	return cmp.Or(os.Getenv("USER"), os.Getenv("USERNAME"))
+}
 
 // Set visited flags so we may have boolean expression criteria
 func setVisitedFlags(f *flag.Flag) {
@@ -442,7 +457,7 @@ func parse() error {
 		// accepted as before.
 		Address = net.JoinHostPort(strings.Trim(remote, "[]"), port)
 		// One for each server, or else commands could end up at the wrong one.
-		Outbox = os.Getenv("HOME") + "/.bashistdb.outbox-" + url.QueryEscape(Address) + ".sqlite3"
+		Outbox = HomeDir() + "/.bashistdb.outbox-" + url.QueryEscape(Address) + ".sqlite3"
 	default:
 		Mode = MODE_LOCAL
 	}
