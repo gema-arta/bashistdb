@@ -45,8 +45,10 @@ timestamps to it. Bashistdb can perform these steps for you in one step:
 
 	$ bashistdb -init
 
-That's it. Logout and login (or source your bashrc) for the changes to take
-effect. The original history is kept as ~/.bash_history.bak-DATE.
+Then run source ~/.bashrc in every terminal that is open, including this one,
+before you close it. Until then a terminal writes its commands without
+timestamps, and bash takes them all for a part of the last command in your
+history. The original history is kept as ~/.bash_history.bak-DATE.
 
 #### Initializing manually ####
 

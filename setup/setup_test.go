@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -92,6 +93,31 @@ func TestApplyWithoutHistoryFile(t *testing.T) {
 	}
 	if _, err := os.Stat(history); err == nil {
 		t.Error("no history file should be made up")
+	}
+}
+
+// A terminal that is open during the setup adds its commands to the history
+// without times, unless it reads .bashrc before it closes. Bash then takes them
+// all for a part of the last command that has a time.
+func TestApplyTellsWhatToDoInOpenTerminals(t *testing.T) {
+	setHome(t)
+	var out bytes.Buffer
+	conf.Log = llog.New(llog.SILENT) // It still says what the user has to know.
+	conf.Log.SetOutput(&out)
+
+	if err := Apply(true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), openTerminals+"\n") || !strings.Contains(openTerminals, "source ~/.bashrc") {
+		t.Errorf("the setup should end with what to do in open terminals, got %q", out.String())
+	}
+
+	out.Reset()
+	if err := Apply(true); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() > 0 {
+		t.Errorf("there should be nothing to do if nothing changed, got %q", out.String())
 	}
 }
 

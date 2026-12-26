@@ -42,6 +42,14 @@ BASHISTDB_SENT=$BASHISTDB_CMD BASHISTDB_LASTDIR=$PWD'
 fi
 `
 
+// openTerminals is what remains to be done after a change of .bashrc.
+const openTerminals = `Terminals that are open now still write your history without times. Run this in
+each of them, including this one, before you close it:
+
+    source ~/.bashrc
+
+Otherwise bash takes all that they add to ~/.bash_history for a part of the last command there.`
+
 // Apply configures your system to use bashistdb:
 //  1. It appends to your ~/.bashrc two lines to make your history timestamped
 //     and your prompt send your commands to bashistdb.
@@ -55,7 +63,8 @@ func Apply(write bool) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("could not read bashrc: %w", err)
 	}
-	if strings.Contains(string(existing), bashrcMarker) {
+	configured := strings.Contains(string(existing), bashrcMarker)
+	if configured {
 		conf.Log.Info.Println(bashrc + " already contains bashistdb configuration.")
 	} else {
 		f, err := os.OpenFile(bashrc, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
@@ -76,9 +85,14 @@ func Apply(write bool) error {
 
 	// Convert bash_history
 	if write {
-		return stampHistory(conf.HomeDir() + "/.bash_history")
+		if err := stampHistory(conf.HomeDir() + "/.bash_history"); err != nil {
+			return err
+		}
 	}
 
+	if !configured {
+		conf.Log.Println(openTerminals)
+	}
 	return nil
 }
 
