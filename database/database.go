@@ -347,6 +347,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	// A history line opens an entry whose command may go on in the next lines;
 	// it is stored once the next entry starts or the input ends.
 	var open entry
+	var more strings.Builder // The lines of its command after the first one
 	collecting := false
 	blanks := 0
 	flush := func() error {
@@ -354,6 +355,8 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 			return nil
 		}
 		collecting = false
+		open.command += more.String()
+		more.Reset()
 		return store(open)
 	}
 
@@ -390,7 +393,8 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 			// An empty line only counts if the command turns out to go on after it.
 			blanks++
 		case collecting:
-			open.command += strings.Repeat("\n", blanks+1) + line
+			more.WriteString(strings.Repeat("\n", blanks+1))
+			more.WriteString(line)
 			blanks = 0
 		default:
 			conf.Log.Info.Println("Couldn't decode line, unknown format. Skipping:", line)
