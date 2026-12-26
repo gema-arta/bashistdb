@@ -23,6 +23,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
@@ -37,6 +39,7 @@ const (
 	FORMAT_LOG_S          = "%s %s@%s [%s] %s"
 	FORMAT_JSON_S         = "" // We use encoding/json for JSON
 	FORMAT_EXPORT_S       = "%s %s %s %s %s %s"
+	FORMAT_EXPORT_ESC_S   = "%% %s %s %s %s %s %s" // All but the datetime are percent-encoded
 	FORMAT_ROWS_S         = "%d"
 )
 
@@ -106,15 +109,7 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 		}
 		f = ""
 	case conf.FORMAT_EXPORT:
-		pid := shellpid
-		if pid == "" {
-			pid = "0"
-		}
-		cwd := workdir
-		if cwd == "" {
-			cwd = "."
-		}
-		f = fmt.Sprintf(FORMAT_EXPORT_S, user, host, pid, url.PathEscape(cwd), datetime.Format(RFC3339alt), command)
+		f = exportEntry(user, host, command, shellpid, workdir, datetime.Format(RFC3339alt))
 	case conf.FORMAT_ROWS:
 		f = fmt.Sprintf(FORMAT_ROWS_S, row)
 	case conf.FORMAT_COMMAND_LINE:
@@ -124,6 +119,34 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 
 	}
 	r.out.WriteString(f)
+}
+
+var (
+	plainName = regexp.MustCompile(`^[^\s%]+$`)
+	plainPID  = regexp.MustCompile(`^[0-9]*$`)
+)
+
+// exportEntry formats an entry so that bashistdb can import it again. Entries
+// are plain as long as they can be, since this is what older versions read:
+//
+//	USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
+//
+// Commands of many lines and names with spaces do not fit in there. Such an
+// entry starts with a percent sign and has all its fields percent-encoded.
+func exportEntry(user, host, command, shellpid, workdir, datetime string) string {
+	if !plainName.MatchString(user) || !plainName.MatchString(host) || !plainPID.MatchString(shellpid) ||
+		strings.Contains(command, "\n") || strings.HasPrefix(command, " ") {
+		return fmt.Sprintf(FORMAT_EXPORT_ESC_S, url.PathEscape(user), url.PathEscape(host),
+			url.PathEscape(shellpid), url.PathEscape(workdir), datetime, url.PathEscape(command))
+	}
+	// Plain entries need something in place of empty fields.
+	if shellpid == "" {
+		shellpid = "0"
+	}
+	if workdir == "" {
+		workdir = "."
+	}
+	return fmt.Sprintf(FORMAT_EXPORT_S, user, host, shellpid, url.PathEscape(workdir), datetime, command)
 }
 
 // Formatted returns the result in the desired format after performing any necessary adjustment.

@@ -239,32 +239,77 @@ func (d Database) AddRecord(user, host, command string, time time.Time, shellpid
 // A parseline parses history output lines of the following format:
 //
 //	LINENUM RFC3339_DATETIME COMMAND
-var parseLine = regexp.MustCompile(`^ *[0-9]+\*? *([0-9T:+-]{24,24}) *(.*)`)
+var parseLine = regexp.MustCompile(`^ *[0-9]+\*? *([0-9T:+-]{24}) *(.*)`)
 
-// A parseExportLine parses export formatted output from bashistdb:
+// A parseExportLine parses export formatted output from older versions:
 //
 //	USER HOSTNAME RFC3339_DATETIME COMMAND
-//
-// ([a-zA-Z_][a-zA-Z0-9_-]*) ([a-zA-Z0-9][a-zA-Z0-9.-]*) *([0-9T:+-]{24,24}) *(.*)
-var parseExportLine = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_-]*) ([a-zA-Z0-9][a-zA-Z0-9.-]*) *([0-9T:+-]{24,24}) *(.*)`)
+var parseExportLine = regexp.MustCompile(`^(\S+) (\S+) +([0-9T:+-]{24}) *(.*)`)
 
 // A parseExportLineExt parses extended export format with PID and URL-encoded CWD:
 //
 //	USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
-var parseExportLineExt = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_-]*) ([a-zA-Z0-9][a-zA-Z0-9.-]*) +(\d+) +(\S+) +([0-9T:+-]{24,24}) +(.*)`)
+var parseExportLineExt = regexp.MustCompile(`^(\S+) (\S+) +(\d+) +(\S+) +([0-9T:+-]{24}) +(.*)`)
+
+// A parseExportLineEsc parses export entries that have all fields but the
+// datetime percent-encoded. Any of these fields may be empty:
+//
+//	% USER HOSTNAME PID CWD RFC3339_DATETIME COMMAND
+var parseExportLineEsc = regexp.MustCompile(`^% (\S*) (\S*) (\S*) (\S*) ([0-9T:+-]{24}) (\S*)$`)
+
+// Kinds of input lines
+const (
+	otherLine   = iota // Starts no entry; it may belong to a command that spans several lines
+	historyLine        // Starts an entry of the history command, which only has a time and a command
+	exportLine         // Is an entry of the export format
+)
+
+// parseEntry parses a line of input, given without its newline.
+func parseEntry(line string) (e entry, kind int) {
+	var datetime string
+	var err error
+	if args := parseLine.FindStringSubmatch(line); args != nil {
+		kind, datetime = historyLine, args[1]
+		e.command = args[2]
+	} else if args := parseExportLineEsc.FindStringSubmatch(line); args != nil {
+		kind, datetime = exportLine, args[5]
+		for i, field := range map[int]*string{1: &e.user, 2: &e.host, 3: &e.shellpid, 4: &e.workdir, 6: &e.command} {
+			if *field, err = url.PathUnescape(args[i]); err != nil {
+				return entry{}, otherLine // Damaged
+			}
+		}
+	} else if args := parseExportLineExt.FindStringSubmatch(line); args != nil {
+		kind, datetime = exportLine, args[5]
+		e.user, e.host, e.shellpid, e.command = args[1], args[2], args[3], args[6]
+		if e.workdir, err = url.PathUnescape(args[4]); err != nil {
+			conf.Log.Info.Printf("Warning: could not unescape workdir %q, using raw value: %v", args[4], err)
+			e.workdir = args[4]
+		}
+		// These stand for empty fields.
+		if e.shellpid == "0" {
+			e.shellpid = ""
+		}
+		if e.workdir == "." {
+			e.workdir = ""
+		}
+	} else if args := parseExportLine.FindStringSubmatch(line); args != nil {
+		kind, datetime = exportLine, args[3]
+		e.user, e.host, e.command = args[1], args[2], args[4]
+	} else {
+		return entry{}, otherLine
+	}
+	if e.t, err = time.Parse(RFC3339alt, datetime); err != nil {
+		return entry{}, otherLine // It only looks like a datetime, e.g. a row of dashes
+	}
+	return e, kind
+}
 
 // AddFromBuffer reads from a buffered Reader and scans for lines that match
 // history command's structure:
 //
 //	LINENUM RFC3339_DATETIME COMMAND
 //
-// or extended export format:
-//
-//	USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
-//
-// or old export format:
-//
-//	USER HOSTNAME RFC3339_DATETIME COMMAND
+// or one of the export formats, current or older. See parseEntry for them.
 //
 // Bash prints a command that spans several lines with the line number and
 // the timestamp on its first line only; the lines that follow belong to that
@@ -285,128 +330,75 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	total, failed := 0, 0
 	var once sync.Once
 
-	// The entry at hand. A history line opens an entry whose command may go
-	// on in the next lines; it is stored once the next entry starts or the
-	// input ends.
-	var lineUser, lineHost, lineCommand, linePid, lineCwd string
-	var lineTime time.Time
-	collecting := false
-	blanks := 0
-
-	store := func() error {
-		_, offset := lineTime.Zone()
-		_, err := stmt.Exec(lineUser, lineHost, lineCommand, lineTime.UTC(), linePid, lineCwd, offset)
+	store := func(e entry) error {
+		_, offset := e.t.Zone()
+		_, err := stmt.Exec(e.user, e.host, e.command, e.t.UTC(), e.shellpid, e.workdir, offset)
 		// A duplicate is in the database already. We expect for ease of use,
 		// the user to resubmit the whole history from time to time.
 		if driverErr, ok := err.(sqlite3.Error); ok && driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
-			conf.Log.Debug.Println("Duplicate entry. Ignoring.", lineUser, lineHost, lineCommand, lineTime)
+			conf.Log.Debug.Println("Duplicate entry. Ignoring.", e.user, e.host, e.command, e.t)
 			failed++
 			return nil
 		}
 		return err
 	}
+
+	// A history line opens an entry whose command may go on in the next lines;
+	// it is stored once the next entry starts or the input ends.
+	var open entry
+	collecting := false
+	blanks := 0
 	flush := func() error {
 		if !collecting {
 			return nil
 		}
 		collecting = false
-		return store()
-	}
-	abort := func(err error) (string, error) {
-		_ = tx.Rollback()
-		return "", err
+		return store(open)
 	}
 
-	eof := false
-	for !eof {
-		historyLine, err := r.ReadString('\n')
-		if err != nil {
-			if err == io.EOF {
-				if historyLine == "" {
-					break
-				}
-				eof = true
-			} else {
-				return "", errors.New("Error while reading stdin: " + err.Error())
+	for eof := false; !eof; {
+		line, err := r.ReadString('\n')
+		if err == io.EOF {
+			if line == "" {
+				break
 			}
+			eof = true
+		} else if err != nil {
+			return "", errors.New("Error while reading stdin: " + err.Error())
 		}
+		line = strings.TrimSuffix(line, "\n")
 
-		// Try default history format first (most common):
-		//     LINENUM RFC3339_DATETIME COMMAND
-		args := parseLine.FindStringSubmatch(historyLine)
-		if len(args) == 3 {
-			t, err := time.Parse(RFC3339alt, args[1])
-			if err != nil {
-				return abort(err)
-			}
+		e, kind := parseEntry(line)
+		if kind != otherLine {
 			if err := flush(); err != nil {
-				return abort(err)
+				return "", err
 			}
 			total++
-			lineUser, lineHost, lineCommand = user, host, strings.TrimSuffix(args[2], "\n")
-			linePid, lineCwd, lineTime = shellpid, workdir, t
-			collecting, blanks = true, 0
-			continue
-		} else {
-			// Try extended export format (new, 6 fields):
-			//     USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
-			args = parseExportLineExt.FindStringSubmatch(historyLine)
-			if len(args) == 7 {
-				t, err := time.Parse(RFC3339alt, args[5])
-				if err != nil {
-					return abort(err)
-				}
-				cwd, err := url.PathUnescape(args[4])
-				if err != nil {
-					conf.Log.Info.Printf("Warning: could not unescape workdir %q, using raw value: %v", args[4], err)
-					cwd = args[4]
-				}
-				if err := flush(); err != nil {
-					return abort(err)
-				}
-				total++
-				once.Do(func() { conf.Log.Info.Println("Bashistdb extended export format detected.") })
-				lineUser, lineHost, lineCommand, linePid, lineCwd, lineTime = args[1], args[2], strings.TrimSuffix(args[6], "\n"), args[3], cwd, t
-			} else {
-				// Try old export format (4 fields):
-				//     USER HOSTNAME RFC3339_DATETIME COMMAND
-				args = parseExportLine.FindStringSubmatch(historyLine)
-				if len(args) == 5 {
-					t, err := time.Parse(RFC3339alt, args[3])
-					if err != nil {
-						return abort(err)
-					}
-					if err := flush(); err != nil {
-						return abort(err)
-					}
-					total++
-					once.Do(func() { conf.Log.Info.Println("Bashistdb export format detected.") })
-					lineUser, lineHost, lineCommand, linePid, lineCwd, lineTime = args[1], args[2], strings.TrimSuffix(args[4], "\n"), "", "", t
-				} else if collecting {
-					// A line of the command being collected. An empty line only
-					// counts if the command turns out to go on after it.
-					if historyLine == "\n" {
-						blanks++
-					} else {
-						lineCommand += strings.Repeat("\n", blanks+1) + strings.TrimSuffix(historyLine, "\n")
-						blanks = 0
-					}
-					continue
-				} else {
-					conf.Log.Info.Println("Couldn't decode line, unknown format. Skipping:", historyLine)
-					total++
-					failed++
-					continue
-				}
-			}
 		}
-
-		if err := store(); err != nil {
-			return abort(err)
+		switch {
+		case kind == historyLine:
+			open = e
+			open.user, open.host, open.shellpid, open.workdir = user, host, shellpid, workdir
+			collecting, blanks = true, 0
+		case kind == exportLine:
+			once.Do(func() { conf.Log.Info.Println("Bashistdb export format detected.") })
+			if err := store(e); err != nil {
+				return "", err
+			}
+		case collecting && line == "":
+			// An empty line only counts if the command turns out to go on after it.
+			blanks++
+		case collecting:
+			open.command += strings.Repeat("\n", blanks+1) + line
+			blanks = 0
+		default:
+			conf.Log.Info.Println("Couldn't decode line, unknown format. Skipping:", line)
+			total++
+			failed++
 		}
 	}
 	if err := flush(); err != nil {
-		return abort(err)
+		return "", err
 	}
 	if err = tx.Commit(); err != nil {
 		return "", fmt.Errorf("commit transaction: %w", err)

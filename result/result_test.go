@@ -54,3 +54,21 @@ func TestFormattedNonJSON(t *testing.T) {
 		t.Fatal("Formatted returned empty for non-JSON format with data")
 	}
 }
+
+// Older versions read plain entries, so only what these can not hold is escaped.
+func TestExportEscapesOnlyWhenNeeded(t *testing.T) {
+	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	tests := []struct{ user, command, want string }{
+		{"user", "ls -l | grep 100%", "user host 0 %2Fsrc 2026-01-10T12:00:00+0000 ls -l | grep 100%"},
+		{"john.doe", "ls", "john.doe host 0 %2Fsrc 2026-01-10T12:00:00+0000 ls"},
+		{"user", "echo 1\necho 2", "% user host  %2Fsrc 2026-01-10T12:00:00+0000 echo%201%0Aecho%202"},
+		{"John Doe", "ls", "% John%20Doe host  %2Fsrc 2026-01-10T12:00:00+0000 ls"},
+	}
+	for _, tt := range tests {
+		r := New(conf.FORMAT_EXPORT)
+		r.AddRow(1, tt.user, "host", tt.command, "", "/src", at)
+		if got := string(r.Formatted()); got != tt.want {
+			t.Errorf("wrong export entry.\nWanted: %s\nGot   : %s", tt.want, got)
+		}
+	}
+}

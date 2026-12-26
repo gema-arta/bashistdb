@@ -102,6 +102,14 @@ Restore your history file, percent sign (%) acts as wildcard for the query:
 
     $ bashistdb -format restore % > ~/.bash_history
 
+Copy the history of all users and hosts to another database:
+
+    $ bashistdb -g -format export % | bashistdb -db other.sqlite3
+
+Each entry takes one line. If a command spans several lines or a name has spaces in
+it, the line starts with `% ` and its fields are percent-encoded. Older versions of
+bashistdb skip such lines.
+
 ### Server - Client mode ###
 
 Start your server¹:
