@@ -27,7 +27,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
@@ -45,11 +44,11 @@ type entry struct {
 	t                                      time.Time // In the time zone the command ran.
 }
 
-// scanEntry reads the current row of a query for historyColumns.
-func scanEntry(rows *sql.Rows) (entry, error) {
+// scanEntry reads a row of a query for historyColumns.
+func scanEntry(row interface{ Scan(...interface{}) error }) (entry, error) {
 	var e entry
 	var offset int
-	if err := rows.Scan(&e.row, &e.user, &e.host, &e.command, &e.t, &e.shellpid, &e.workdir, &offset); err != nil {
+	if err := row.Scan(&e.row, &e.user, &e.host, &e.command, &e.t, &e.shellpid, &e.workdir, &offset); err != nil {
 		return entry{}, err
 	}
 	if offset != 0 {
@@ -411,187 +410,102 @@ func (d Database) HandOver(limit int, deliver func(export []byte) error) (int, e
 
 // ContentQuery returns matches of a row plus rows before or after the match.
 // Think of it as grep -A(fter) / -B(efore) / -C(ontent)
-// It works on 4 stages:
-// 1. find matches and get their datetime
-// 2. for each match, get the content asked by rowid
-// 3. if the content of two matches overlap, join them
-// 4. given the sets of rowids, get them from the database
+// Like grep, it goes through the history once and marks the gaps between
+// groups of rows that do not follow each other.
 func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
-	// Using Goland regexp library. Check DefaultQuery() for more info.
-	var regex *regexp.Regexp
-	var err error
-	commandQuery := `AND command LIKE ? ESCAPE '\'` // This is used for normal searches. Fast.
-	if qp.Regex {
-		regex, err = regexp.Compile(qp.Command)
-		if err != nil {
-			return []byte{}, err
+	groups, err := d.contentGroups(qp)
+	if err != nil {
+		return nil, err
+	}
+	stmt, err := d.Prepare(`SELECT ` + historyColumns + ` FROM history WHERE rowid = ?`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stmt.Close() }()
+
+	res := result.New(qp.Format)
+	for i, group := range groups {
+		if i > 0 {
+			res.Separate()
 		}
-		commandQuery = "" // For regex we filter in Go, so we fetch matching user/host rows.
+		for _, row := range group {
+			e, err := scanEntry(stmt.QueryRow(row))
+			if errors.Is(err, sql.ErrNoRows) {
+				continue // Deleted in the meantime
+			}
+			if err != nil {
+				return nil, fmt.Errorf("scan error in ContentQuery: %w", err)
+			}
+			e.addTo(res)
+		}
 	}
+	return res.Formatted(), nil
+}
 
+// contentGroups finds the rows for ContentQuery. It returns the row ids of each
+// group in chronological order. Most of the history is of no interest, so it
+// reads as little as possible of it.
+func (d Database) contentGroups(qp conf.QueryParams) ([][]int, error) {
+	var regex *regexp.Regexp
+	match, args := `command LIKE ? ESCAPE '\', ''`, []interface{}{qp.Command}
+	if qp.Regex { // Using Go's regexp library. Check DefaultQuery() for more info.
+		var err error
+		if regex, err = regexp.Compile(qp.Command); err != nil {
+			return nil, err
+		}
+		match, args = `0, command`, nil
+	}
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
+	args = append(args, qp.User, qp.Host)
+	args = append(args, filterArgs...)
 
-	// Stage 1: find matches and get their rowid and datetime in chronological order
-	// so Stage 3 can merge overlapping context windows reliably.
-	stage1Args := []interface{}{qp.User, qp.Host}
-	if !qp.Regex {
-		stage1Args = append(stage1Args, qp.Command)
-	}
-	stage1Args = append(stage1Args, filterArgs...)
-	rows, err := d.Query(`SELECT rowid, datetime, command FROM history
-                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
-                                         ORDER BY datetime ASC, rowid ASC`,
-		stage1Args...)
-
+	// Timestamps have a second resolution; rowid keeps commands run within a
+	// second in execution order.
+	rows, err := d.Query(`SELECT rowid, `+match+` FROM history
+                                         WHERE user LIKE ? AND host LIKE ?`+filterClause+`
+                                         ORDER BY datetime ASC, rowid ASC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	// Timestamps have a second resolution, so a row is placed in time by
-	// its datetime and rowid together.
-	type hit struct {
-		rowid int
-		t     time.Time
-	}
-	var hits []hit
+	var groups [][]int
+	var before []int // Latest rows left out so far, in case a match follows
+	after := 0       // Rows still to add after the latest match
+	gap := true      // Whether rows were left out for good since the latest group
 	for rows.Next() {
-		var h hit
+		var row int
+		var hit bool
 		var command string
-		if err := rows.Scan(&h.rowid, &h.t, &command); err != nil {
-			return nil, fmt.Errorf("scan error in ContentQuery stage 1: %w", err)
+		if err := rows.Scan(&row, &hit, &command); err != nil {
+			return nil, fmt.Errorf("scan error in ContentQuery: %w", err)
 		}
-		switch qp.Regex {
-		case true:
-			if regex.MatchString(command) {
-				hits = append(hits, h)
+		if qp.Regex {
+			hit = regex.MatchString(command)
+		}
+		switch {
+		case hit:
+			if gap {
+				groups = append(groups, nil)
 			}
+			last := &groups[len(groups)-1]
+			*last = append(append(*last, before...), row)
+			before, after, gap = before[:0], qp.AfterContent, false
+		case after > 0:
+			last := &groups[len(groups)-1]
+			*last = append(*last, row)
+			after--
 		default:
-			hits = append(hits, h)
+			before = append(before, row)
+			if len(before) > qp.BeforeContent {
+				before, gap = before[1:], true
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows iteration error in ContentQuery stage 1: %w", err)
+		return nil, fmt.Errorf("rows iteration error in ContentQuery: %w", err)
 	}
-
-	// Stage 2: for each match create a slice with its content by rowid
-	var hitsContent [][]int
-	for _, v := range hits {
-		var content []int
-		// Before query also includes the current command, thus is always run.
-		// Rows that follow the match within its second are left out.
-		beforeArgs := append([]interface{}{v.t, v.t, v.rowid, qp.User, qp.Host}, filterArgs...)
-		beforeArgs = append(beforeArgs, qp.BeforeContent+1)
-		beforeRows, err := d.Query(`SELECT rowid, datetime FROM
-                                      (SELECT rowid, datetime FROM history
-	                                     WHERE datetime <= ? AND (datetime < ? OR rowid <= ?) AND user LIKE ? AND host LIKE ?`+filterClause+`
-                                         ORDER BY datetime DESC, rowid DESC LIMIT ?)
-                                      ORDER BY datetime ASC, rowid ASC`,
-			beforeArgs...) // Here we include current query to before
-		if err != nil {
-			return nil, err
-		}
-		for beforeRows.Next() {
-			var row int
-			var datetime time.Time
-			if err := beforeRows.Scan(&row, &datetime); err != nil {
-				_ = beforeRows.Close()
-				return nil, fmt.Errorf("scan error in ContentQuery stage 2 before: %w", err)
-			}
-			content = append(content, row)
-		}
-		if err := beforeRows.Err(); err != nil {
-			_ = beforeRows.Close()
-			return nil, fmt.Errorf("rows iteration error in ContentQuery stage 2 before: %w", err)
-		}
-		_ = beforeRows.Close()
-
-		// After runs only if needed.
-		if qp.AfterContent > 0 {
-			afterArgs := append([]interface{}{v.t, v.t, v.rowid, qp.User, qp.Host}, filterArgs...)
-			afterArgs = append(afterArgs, qp.AfterContent)
-			afterRows, err := d.Query(`SELECT rowid, datetime FROM history
-	                                         WHERE datetime >= ? AND (datetime > ? OR rowid > ?) AND user LIKE ? AND host LIKE ?`+filterClause+`
-                                             ORDER BY datetime ASC, rowid ASC LIMIT ?`,
-				afterArgs...)
-			if err != nil {
-				return nil, err
-			}
-			for afterRows.Next() {
-				var row int
-				var datetime time.Time
-				if err := afterRows.Scan(&row, &datetime); err != nil {
-					_ = afterRows.Close()
-					return nil, fmt.Errorf("scan error in ContentQuery stage 2 after: %w", err)
-				}
-				content = append(content, row)
-			}
-			if err := afterRows.Err(); err != nil {
-				_ = afterRows.Close()
-				return nil, fmt.Errorf("rows iteration error in ContentQuery stage 2 after: %w", err)
-			}
-			_ = afterRows.Close()
-		}
-		hitsContent = append(hitsContent, content)
-	}
-
-	// Stage 3: let's merge the sets that overlap
-	for i := len(hitsContent) - 2; i >= 0; i-- {
-		if len(hitsContent[i+1]) == 0 {
-			continue
-		}
-		for k, v := range hitsContent[i] {
-			if v == hitsContent[i+1][0] {
-				hitsContent[i] = append(hitsContent[i][:k], hitsContent[i+1]...)
-				if len(hitsContent) > i+2 {
-					hitsContent = append(hitsContent[:i+1], hitsContent[i+2:]...)
-				} else {
-					hitsContent = hitsContent[:i+1]
-				}
-				break
-			}
-		}
-	}
-
-	var out bytes.Buffer
-
-	// Stage 4: get the tuples for each set's rowids and add them formatted to the result
-	for i := 0; i < len(hitsContent); i++ {
-		// Build parameterized query with placeholders
-		placeholders := make([]string, len(hitsContent[i]))
-		queryArgs := make([]interface{}, len(hitsContent[i]))
-		for j, v := range hitsContent[i] {
-			placeholders[j] = "?"
-			queryArgs[j] = v
-		}
-		stage4Rows, err := d.Query(`SELECT `+historyColumns+` FROM history
-                                  WHERE rowid IN (`+strings.Join(placeholders, ",")+`)
-                                  ORDER BY datetime ASC, rowid ASC`, queryArgs...)
-		if err != nil {
-			return nil, err
-		}
-
-		res := result.New(qp.Format)
-		for stage4Rows.Next() {
-			e, err := scanEntry(stage4Rows)
-			if err != nil {
-				_ = stage4Rows.Close()
-				return nil, fmt.Errorf("scan error in ContentQuery stage 4: %w", err)
-			}
-			e.addTo(res)
-		}
-		if err := stage4Rows.Err(); err != nil {
-			_ = stage4Rows.Close()
-			return nil, fmt.Errorf("rows iteration error in ContentQuery stage 4: %w", err)
-		}
-		_ = stage4Rows.Close()
-
-		out.Write(res.Formatted())
-		if i < len(hitsContent)-1 {
-			out.WriteString("\n------------------\n")
-		}
-	}
-	return out.Bytes(), nil
+	return groups, nil
 }
 
 // FuzzyQuery returns history entries that fuzzy-match the search term,

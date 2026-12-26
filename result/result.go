@@ -149,6 +149,16 @@ func exportEntry(user, host, command, shellpid, workdir, datetime string) string
 	return fmt.Sprintf(FORMAT_EXPORT_S, user, host, shellpid, url.PathEscape(workdir), datetime, command)
 }
 
+// Separate marks a gap between the rows added so far and those that follow. The
+// formats that are meant for programs have no such thing.
+func (r Result) Separate() {
+	switch r.format {
+	case conf.FORMAT_JSON, conf.FORMAT_EXPORT, conf.FORMAT_ROWS, conf.FORMAT_BASH_HISTORY:
+	default:
+		r.out.WriteString("\n------------------")
+	}
+}
+
 // Formatted returns the result in the desired format after performing any necessary adjustment.
 func (r Result) Formatted() []byte {
 	if r.format == conf.FORMAT_JSON {
