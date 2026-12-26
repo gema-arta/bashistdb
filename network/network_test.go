@@ -373,3 +373,45 @@ func TestClientNamesAWrongPassphrase(t *testing.T) {
 		t.Errorf("the error should mention the passphrase, got: %v", err)
 	}
 }
+
+// The prompt hides the errors of its imports, so queries tell if commands pile up.
+func TestQueryTellsAboutCommandsThatWait(t *testing.T) {
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	l, err := net.Listen("tcp", "127.0.0.1:0") // An address where nothing listens any more.
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Address = l.Addr().String()
+	_ = l.Close()
+
+	var log strings.Builder
+	conf.Log.SetOutput(&log)
+	defer conf.Log.SetOutput(os.Stderr)
+	query := func() (string, error) {
+		log.Reset()
+		conf.Operation, conf.QParams = conf.OP_QUERY, usersQuery.QParams
+		_, err := clientStdout(t, ClientMode)
+		return log.String(), err
+	}
+
+	if got, _ := query(); got != "" {
+		t.Errorf("nothing waits yet, got %q", got)
+	}
+	if err := importHistory(t, "  1  2026-01-10T12:00:00+0000 ls\n  2  2026-01-10T12:00:01+0000 pwd\n", "/"); err == nil {
+		t.Fatal("the import should fail without a server")
+	}
+	if got, err := query(); err == nil || !strings.Contains(got, "2 commands") || !strings.Contains(got, conf.Outbox) {
+		t.Errorf("a query that fails should tell about 2 commands in %s, got %q, %v", conf.Outbox, got, err)
+	}
+	startServer(t)
+	if got, err := query(); err != nil || !strings.Contains(got, "2 commands") {
+		t.Errorf("a query that succeeds should tell about 2 commands, got %q, %v", got, err)
+	}
+	if err := importHistory(t, "  3  2026-01-10T12:00:02+0000 id\n", "/"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := query(); err != nil || got != "" {
+		t.Errorf("nothing waits any longer, got %q, %v", got, err)
+	}
+}

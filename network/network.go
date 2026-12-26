@@ -142,6 +142,7 @@ func ClientMode() error {
 		}
 	case conf.OP_QUERY:
 		reply, err := exchange(Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams})
+		tellAboutKept()
 		if err != nil {
 			return err
 		}

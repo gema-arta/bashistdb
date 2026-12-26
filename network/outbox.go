@@ -74,3 +74,24 @@ func sendKept() error {
 		}
 	}
 }
+
+// tellAboutKept warns the user if the outbox holds commands. The prompt hides
+// the errors of its imports, so nobody else would.
+func tellAboutKept() {
+	if _, err := os.Stat(conf.Outbox); err != nil {
+		return
+	}
+	outbox, err := database.NewWithPath(conf.Outbox)
+	if err != nil {
+		conf.Log.Info.Println("Could not open the outbox:", err)
+		return
+	}
+	defer func() { _ = outbox.Close() }()
+	var n int
+	if err := outbox.QueryRow(`SELECT count(*) FROM history`).Scan(&n); err != nil {
+		conf.Log.Info.Println("Could not read the outbox:", err)
+	}
+	if n > 0 {
+		conf.Log.Printf("%d commands did not reach the server yet. They wait in %s for the next import.", n, conf.Outbox)
+	}
+}
