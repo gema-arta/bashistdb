@@ -19,9 +19,9 @@
 package result
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -47,7 +47,7 @@ const (
 // Result's methods are responsible for formatting according to
 // requested output format.
 type Result struct {
-	out     *bytes.Buffer
+	out     Writer
 	written *bool // we use this to work around json not accepting a trailing comma
 	format  string
 	digits  *int // we use this to set the width of the count column to that of the first result (max)
@@ -56,15 +56,23 @@ type Result struct {
 // Golang's RFC3339 does not comply with all RFC3339 representations
 const RFC3339alt = "2006-01-02T15:04:05-0700"
 
-// New returns a new Result
-func New(format string) *Result {
-	var out bytes.Buffer
+// A Writer takes the output of a Result. Both bytes.Buffer and bufio.Writer are
+// one. A Result does not look at its errors: the former has none and the latter
+// returns them from Flush.
+type Writer interface {
+	io.Writer
+	io.ByteWriter
+	io.StringWriter
+}
+
+// New returns a new Result that writes to out as rows are added. Call End after the last one.
+func New(out Writer, format string) *Result {
 	if format == conf.FORMAT_JSON {
-		out.WriteString("[\n")
+		_, _ = out.WriteString("[\n")
 	}
 	w := false
 	d := 0
-	return &Result{out: &out, written: &w, format: format, digits: &d}
+	return &Result{out: out, written: &w, format: format, digits: &d}
 }
 
 // A rowJSON is an internal struct to use with json.Marshal
@@ -118,7 +126,7 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 		f = fmt.Sprintf(FORMAT_COMMAND_LINE_S, row, command)
 
 	}
-	r.out.WriteString(f)
+	_, _ = r.out.WriteString(f)
 }
 
 var (
@@ -155,16 +163,15 @@ func (r Result) Separate() {
 	switch r.format {
 	case conf.FORMAT_JSON, conf.FORMAT_EXPORT, conf.FORMAT_ROWS, conf.FORMAT_BASH_HISTORY:
 	default:
-		r.out.WriteString("\n------------------")
+		_, _ = r.out.WriteString("\n------------------")
 	}
 }
 
-// Formatted returns the result in the desired format after performing any necessary adjustment.
-func (r Result) Formatted() []byte {
+// End writes what the format needs after the last row.
+func (r Result) End() {
 	if r.format == conf.FORMAT_JSON {
-		r.out.WriteString("\n]")
+		_, _ = r.out.WriteString("\n]")
 	}
-	return r.out.Bytes()
 }
 
 // AddCountRow adds a count query row to a Result struct. This function is not thread safe!
@@ -182,7 +189,7 @@ func (r Result) AddCountRow(count int, command string) {
 
 	f = fmt.Sprintf("%[2]*.[1]d | %[3]s", count, *r.digits, command)
 
-	r.out.WriteString(f)
+	_, _ = r.out.WriteString(f)
 }
 
 func digits(n int) int {

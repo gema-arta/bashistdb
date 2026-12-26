@@ -37,7 +37,7 @@ func TestLastKKeepsOrderWithinSameSecond(t *testing.T) {
 		{2, "4 echo fourth\n5 echo fifth"},
 	}
 	for _, tt := range tests {
-		got, err := db.LastK(conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: tt.kappa, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE})
+		got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: tt.kappa, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +58,7 @@ func TestDefaultQueryIsChronological(t *testing.T) {
 		{Type: conf.QUERY, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE},
 		{Type: conf.QUERY, User: "user", Host: "host", Command: "er$", Regex: true, Format: conf.FORMAT_COMMAND_LINE},
 	} {
-		got, err := db.DefaultQuery(qp)
+		got, err := db.RunQuery(qp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestLastKUniqueReturnsMostRecentExecution(t *testing.T) {
   3  2015-10-12T12:01:40+0000 git status
 `)
 
-	got, err := db.LastK(conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: 2, User: "user", Host: "host", Command: "%%", Unique: true, Format: conf.FORMAT_ROWS})
+	got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: 2, User: "user", Host: "host", Command: "%%", Unique: true, Format: conf.FORMAT_ROWS})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestContentQuerySameSecondNeighbours(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			qp := conf.QueryParams{Type: conf.QUERY_CONTENT, User: "user", Host: "host", Command: "%second%",
 				BeforeContent: tt.before, AfterContent: tt.after, Format: conf.FORMAT_COMMAND_LINE}
-			got, err := db.ContentQuery(qp)
+			got, err := db.RunQuery(qp)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +145,7 @@ func TestDefaultQueryRegex(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := db.DefaultQuery(tt.qp)
+			got, err := db.RunQuery(tt.qp)
 			if err != nil {
 				t.Fatalf("DefaultQuery failed: %v", err)
 			}
@@ -172,7 +172,7 @@ func TestContentQueryRegexAndOverlap(t *testing.T) {
 		AfterContent:  1,
 		Format:        conf.FORMAT_COMMAND_LINE,
 	}
-	got, err := db.ContentQuery(qp)
+	got, err := db.RunQuery(qp)
 	if err != nil {
 		t.Fatalf("ContentQuery regex failed: %v", err)
 	}

@@ -27,6 +27,12 @@ import (
 	"github.com/andmarios/bashistdb/database"
 )
 
+// outputBuffer is how much of a result to collect before writing it. A result
+// that fits is written once the query is over, so a query that fails prints
+// nothing and a pager does not keep the database busy. The memory is taken as
+// it is needed.
+const outputBuffer = 1 << 20
+
 // Run is the local process of bashistdb.
 func Run() error {
 	db, err := database.New()
@@ -48,11 +54,14 @@ func Run() error {
 		// as we may run it every time we hit ENTER in a bash prompt.
 		conf.Log.Info.Println(stats)
 	case conf.OP_QUERY:
-		res, err := db.RunQuery(conf.QParams)
-		if err != nil {
+		out := bufio.NewWriterSize(os.Stdout, outputBuffer)
+		if err := db.WriteQuery(out, conf.QParams); err != nil {
 			return err
 		}
-		fmt.Println(string(res))
+		_ = out.WriteByte('\n')
+		if err := out.Flush(); err != nil {
+			return fmt.Errorf("could not write the result: %w", err)
+		}
 	}
 	return nil
 }

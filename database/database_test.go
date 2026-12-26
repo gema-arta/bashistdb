@@ -301,7 +301,7 @@ func TestDeleteRowsOnClosedDB(t *testing.T) {
 	cleanup() // closes the DB
 
 	// DeleteRows on a closed database should return an error, not panic.
-	_, err := db.DeleteRows(conf.QueryParams{Rows: []int{1, 2, 3}})
+	_, err := db.RunQuery(conf.QueryParams{Type: conf.DELETE, Rows: []int{1, 2, 3}})
 	if err == nil {
 		t.Fatal("DeleteRows on closed DB should return error")
 	}
@@ -396,7 +396,7 @@ func TestContentQueryEmptyHits(t *testing.T) {
 		AfterContent:  2,
 		Format:        conf.FORMAT_COMMAND_LINE,
 	}
-	res, err := db.ContentQuery(qp)
+	res, err := db.RunQuery(qp)
 	if err != nil {
 		t.Fatal("ContentQuery with no matches should not error:", err)
 	}
@@ -426,7 +426,7 @@ func TestContentQueryParameterized(t *testing.T) {
 		AfterContent:  1,
 		Format:        conf.FORMAT_COMMAND_LINE,
 	}
-	res, err := db.ContentQuery(qp)
+	res, err := db.RunQuery(qp)
 	if err != nil {
 		t.Fatal("ContentQuery failed:", err)
 	}

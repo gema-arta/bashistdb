@@ -1,6 +1,7 @@
 package result
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 	"time"
@@ -10,9 +11,11 @@ import (
 
 func TestFormattedUsesInstanceFormat(t *testing.T) {
 	// Create a Result with JSON format
-	r := New(conf.FORMAT_JSON)
+	var buf bytes.Buffer
+	r := New(&buf, conf.FORMAT_JSON)
 	r.AddRow(1, "user", "host", "ls", "", "", time.Now())
-	out := r.Formatted()
+	r.End()
+	out := buf.Bytes()
 	s := string(out)
 
 	// JSON result should start with "[" and end with "]"
@@ -24,9 +27,11 @@ func TestFormattedUsesInstanceFormat(t *testing.T) {
 	}
 
 	// Create a Result with non-JSON format — should NOT have brackets
-	r2 := New(conf.FORMAT_COMMAND_LINE)
+	var buf2 bytes.Buffer
+	r2 := New(&buf2, conf.FORMAT_COMMAND_LINE)
 	r2.AddRow(1, "user", "host", "ls", "", "", time.Now())
-	out2 := r2.Formatted()
+	r2.End()
+	out2 := buf2.Bytes()
 	s2 := string(out2)
 
 	if strings.HasSuffix(s2, "]") {
@@ -35,8 +40,10 @@ func TestFormattedUsesInstanceFormat(t *testing.T) {
 }
 
 func TestFormattedEmptyJSON(t *testing.T) {
-	r := New(conf.FORMAT_JSON)
-	out := r.Formatted()
+	var buf bytes.Buffer
+	r := New(&buf, conf.FORMAT_JSON)
+	r.End()
+	out := buf.Bytes()
 	s := string(out)
 
 	// Even with no rows, should produce valid JSON array
@@ -46,9 +53,11 @@ func TestFormattedEmptyJSON(t *testing.T) {
 }
 
 func TestFormattedNonJSON(t *testing.T) {
-	r := New(conf.FORMAT_ALL)
+	var buf bytes.Buffer
+	r := New(&buf, conf.FORMAT_ALL)
 	r.AddRow(1, "user", "host", "pwd", "123", "/home", time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	out := r.Formatted()
+	r.End()
+	out := buf.Bytes()
 
 	if len(out) == 0 {
 		t.Fatal("Formatted returned empty for non-JSON format with data")
@@ -65,9 +74,11 @@ func TestExportEscapesOnlyWhenNeeded(t *testing.T) {
 		{"John Doe", "ls", "% John%20Doe host  %2Fsrc 2026-01-10T12:00:00+0000 ls"},
 	}
 	for _, tt := range tests {
-		r := New(conf.FORMAT_EXPORT)
+		var buf bytes.Buffer
+		r := New(&buf, conf.FORMAT_EXPORT)
 		r.AddRow(1, tt.user, "host", tt.command, "", "/src", at)
-		if got := string(r.Formatted()); got != tt.want {
+		r.End()
+		if got := buf.String(); got != tt.want {
 			t.Errorf("wrong export entry.\nWanted: %s\nGot   : %s", tt.want, got)
 		}
 	}

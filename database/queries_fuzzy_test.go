@@ -30,7 +30,7 @@ func TestFuzzyQuery(t *testing.T) {
 		Format:  conf.FORMAT_COMMAND_LINE,
 	}
 
-	res, err := db.FuzzyQuery(qp)
+	res, err := db.RunQuery(qp)
 	if err != nil {
 		t.Fatalf("FuzzyQuery failed: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestFuzzyQueryTypo(t *testing.T) {
 		Format:  conf.FORMAT_COMMAND_LINE,
 	}
 
-	res, err := db.FuzzyQuery(qp)
+	res, err := db.RunQuery(qp)
 	if err != nil {
 		t.Fatalf("FuzzyQuery failed: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestFuzzyQueryReturnsEachCommandOnce(t *testing.T) {
 		Format:  conf.FORMAT_COMMAND_LINE,
 	}
 
-	res, err := db.FuzzyQuery(qp)
+	res, err := db.RunQuery(qp)
 	if err != nil {
 		t.Fatalf("FuzzyQuery failed: %v", err)
 	}

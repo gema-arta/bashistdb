@@ -77,7 +77,7 @@ func sessionWorkdirFilter(qp conf.QueryParams) (clause string, args []interface{
 }
 
 // TopK returns the k most frequent command lines in history
-func (d Database) TopK(qp conf.QueryParams) ([]byte, error) {
+func (d Database) TopK(out result.Writer, qp conf.QueryParams) error {
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 	args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
 	args = append(args, qp.Kappa)
@@ -86,27 +86,28 @@ func (d Database) TopK(qp conf.QueryParams) ([]byte, error) {
                                GROUP BY command ORDER BY count DESC LIMIT ?`,
 		args...)
 	if err != nil {
-		return []byte{}, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
 
-	res := result.New("")
+	res := result.New(out, "")
 	for rows.Next() {
 		var command string
 		var count int
 		if err := rows.Scan(&command, &count); err != nil {
-			return []byte{}, fmt.Errorf("scan error in TopK: %w", err)
+			return fmt.Errorf("scan error in TopK: %w", err)
 		}
 		res.AddCountRow(count, command)
 	}
 	if err := rows.Err(); err != nil {
-		return []byte{}, fmt.Errorf("rows iteration error in TopK: %w", err)
+		return fmt.Errorf("rows iteration error in TopK: %w", err)
 	}
-	return res.Formatted(), nil
+	res.End()
+	return nil
 }
 
 // LastK returns the k most recent command lines in history
-func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
+func (d Database) LastK(out result.Writer, qp conf.QueryParams) error {
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 	baseArgs := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
 	args := append(baseArgs, qp.Kappa)
@@ -135,22 +136,23 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 			args...)
 	}
 	if err != nil {
-		return []byte{}, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
 
-	res := result.New(qp.Format)
+	res := result.New(out, qp.Format)
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
-			return []byte{}, fmt.Errorf("scan error in LastK: %w", err)
+			return fmt.Errorf("scan error in LastK: %w", err)
 		}
 		e.addTo(res)
 	}
 	if err := rows.Err(); err != nil {
-		return []byte{}, fmt.Errorf("rows iteration error in LastK: %w", err)
+		return fmt.Errorf("rows iteration error in LastK: %w", err)
 	}
-	return res.Formatted(), nil
+	res.End()
+	return nil
 }
 
 // addRows adds the entries with the given row ids to a result, in that order.
@@ -185,7 +187,7 @@ func (d Database) addRows(res *result.Result, ids []int) error {
 }
 
 // DefaultQuery returns history within the search criteria in the format requested
-func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
+func (d Database) DefaultQuery(out result.Writer, qp conf.QueryParams) error {
 	// SQLite's regexp extension is problematic; most systems don't have it, loading
 	// it is extremely error prone (almost impossible to get right), even we manage
 	// to load it, it doesn't seem to work with our queries. Thus I use go's regexp
@@ -193,39 +195,39 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	// all the history entries itself. Also it makes difficult to add pcre support
 	// to anything but the DefaultQuery
 	if qp.Regex {
-		return d.regexQuery(qp)
+		return d.regexQuery(out, qp)
 	}
 	rows, err := d.queryHistory(historyColumns, `AND command LIKE ? ESCAPE '\'`, []interface{}{qp.Command}, qp)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
 
-	res := result.New(qp.Format)
+	res := result.New(out, qp.Format)
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan error in DefaultQuery: %w", err)
+			return fmt.Errorf("scan error in DefaultQuery: %w", err)
 		}
 		e.addTo(res)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows iteration error in DefaultQuery: %w", err)
+		return fmt.Errorf("rows iteration error in DefaultQuery: %w", err)
 	}
-	// Return the result without the newline at the end.
-	return res.Formatted(), nil
+	res.End()
+	return nil
 }
 
 // regexQuery is the DefaultQuery for regular expressions. Reading a whole entry
 // takes longer than matching its command, so it does that for matches only.
-func (d Database) regexQuery(qp conf.QueryParams) ([]byte, error) {
+func (d Database) regexQuery(out result.Writer, qp conf.QueryParams) error {
 	regex, err := regexp.Compile(qp.Command)
 	if err != nil {
-		return []byte{}, err
+		return err
 	}
 	rows, err := d.queryHistory(`rowid, command`, ``, nil, qp)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -234,21 +236,22 @@ func (d Database) regexQuery(qp conf.QueryParams) ([]byte, error) {
 		var row int
 		var command string
 		if err := rows.Scan(&row, &command); err != nil {
-			return nil, fmt.Errorf("scan error in regexQuery: %w", err)
+			return fmt.Errorf("scan error in regexQuery: %w", err)
 		}
 		if regex.MatchString(command) {
 			matches = append(matches, row)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows iteration error in regexQuery: %w", err)
+		return fmt.Errorf("rows iteration error in regexQuery: %w", err)
 	}
 
-	res := result.New(qp.Format)
+	res := result.New(out, qp.Format)
 	if err := d.addRows(res, matches); err != nil {
-		return nil, err
+		return err
 	}
-	return res.Formatted(), nil
+	res.End()
+	return nil
 }
 
 // queryHistory queries history within the search criteria, in chronological
@@ -268,43 +271,52 @@ func (d Database) queryHistory(columns, commandClause string, commandArgs []inte
 		args...)
 }
 
-// RunQuery is a wrapper around various queries.
+// RunQuery returns the result of a query.
 func (d Database) RunQuery(p conf.QueryParams) ([]byte, error) {
+	var out bytes.Buffer
+	if err := d.WriteQuery(&out, p); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// WriteQuery runs a query and writes its result as it reads it. If it returns
+// an error, a part of the result may have been written.
+func (d Database) WriteQuery(out result.Writer, p conf.QueryParams) error {
 	switch p.Type {
 	case conf.QUERY:
-		return d.DefaultQuery(p)
+		return d.DefaultQuery(out, p)
 	case conf.QUERY_LASTK:
-		return d.LastK(p)
+		return d.LastK(out, p)
 	case conf.QUERY_TOPK:
-		return d.TopK(p)
+		return d.TopK(out, p)
 	case conf.QUERY_USERS:
-		return d.Users(p)
+		return d.Users(out, p)
 	case conf.QUERY_DEMO:
-		return d.Demo(p)
+		return d.Demo(out, p)
 	case conf.QUERY_ROW:
-		return d.ReturnRow(p)
+		return d.ReturnRow(out, p)
 	case conf.DELETE:
-		return d.DeleteRows(p)
+		return d.DeleteRows(out, p)
 	case conf.QUERY_CONTENT:
-		return d.ContentQuery(p)
+		return d.ContentQuery(out, p)
 	case conf.QUERY_FUZZY:
-		return d.FuzzyQuery(p)
+		return d.FuzzyQuery(out, p)
 	}
 
-	return []byte{}, errors.New("unknown query type")
+	return errors.New("unknown query type")
 }
 
 // Users returns unique user@host pairs from the database.
-func (d Database) Users(qp conf.QueryParams) (res []byte, e error) {
+func (d Database) Users(out result.Writer, qp conf.QueryParams) error {
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 	args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
-	var result bytes.Buffer
-	result.WriteString("Unique user-hosts pairs:")
-	rows, e := d.Query(`SELECT distinct(user), host FROM history
+	_, _ = out.WriteString("Unique user-hosts pairs:")
+	rows, err := d.Query(`SELECT distinct(user), host FROM history
                                WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause,
 		args...)
-	if e != nil {
-		return result.Bytes(), e
+	if err != nil {
+		return err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -312,101 +324,91 @@ func (d Database) Users(qp conf.QueryParams) (res []byte, e error) {
 		var user string
 		var host string
 		if err := rows.Scan(&user, &host); err != nil {
-			return result.Bytes(), fmt.Errorf("scan error in Users: %w", err)
+			return fmt.Errorf("scan error in Users: %w", err)
 		}
-		fmt.Fprintf(&result, "\n%s@%s", user, host)
+		_, _ = fmt.Fprintf(out, "\n%s@%s", user, host)
 	}
 	if err := rows.Err(); err != nil {
-		return result.Bytes(), fmt.Errorf("rows iteration error in Users: %w", err)
+		return fmt.Errorf("rows iteration error in Users: %w", err)
 	}
-	return result.Bytes(), nil
+	return nil
 }
 
 // Demo returns some stats from the database to showcase bashistdb.
-func (d Database) Demo(qp conf.QueryParams) (res []byte, e error) {
-	var result bytes.Buffer
-
+func (d Database) Demo(out result.Writer, qp conf.QueryParams) error {
 	var numUsers int
 	err := d.QueryRow("SELECT count(*) FROM (SELECT distinct(user), host FROM history)").Scan(&numUsers)
 	if err != nil {
-		return result.Bytes(), err
+		return err
 	}
 
 	var numHosts int
 	err = d.QueryRow("SELECT count(distinct(host)) FROM history").Scan(&numHosts)
 	if err != nil {
-		return result.Bytes(), err
+		return err
 	}
 
 	var numLines int
 	err = d.QueryRow("SELECT count(command) FROM history").Scan(&numLines)
 	if err != nil {
-		return result.Bytes(), err
+		return err
 	}
 
 	var numUniqueLines int
 	err = d.QueryRow("SELECT count(distinct(command)) FROM history").Scan(&numUniqueLines)
 	if err != nil {
-		return result.Bytes(), err
+		return err
 	}
 
+	_, _ = fmt.Fprintf(out, "There are %d command lines (%d unique) in your database from %d users across %d hosts.\n\n", numLines, numUniqueLines, numUsers, numHosts)
+
+	_, _ = fmt.Fprintf(out, "Top-15 commands for user %s@%s:\n", qp.User, qp.Host)
 	qp.Kappa = 15
-	restop, err := d.TopK(qp)
-	if err != nil {
-		return result.Bytes(), err
+	if err := d.TopK(out, qp); err != nil {
+		return err
 	}
 
+	_, _ = fmt.Fprintf(out, "\n\nLast 10 commands user %s@%s ran:\n", qp.User, qp.Host)
 	qp.Kappa = 10
-	reslast, err := d.LastK(qp)
-	if err != nil {
-		return result.Bytes(), err
-	}
-
-	fmt.Fprintf(&result, "There are %d command lines (%d unique) in your database from %d users across %d hosts.\n\n", numLines, numUniqueLines, numUsers, numHosts)
-
-	fmt.Fprintf(&result, "Top-15 commands for user %s@%s:\n", qp.User, qp.Host)
-	result.Write(restop)
-
-	fmt.Fprintf(&result, "\n\nLast 10 commands user %s@%s ran:\n", qp.User, qp.Host)
-	result.Write(reslast)
-
-	return result.Bytes(), nil
+	return d.LastK(out, qp)
 }
 
 // ReturnRow returns a single row with no other data.
 // It is useful to pipe to bash.
-func (d Database) ReturnRow(qp conf.QueryParams) ([]byte, error) {
+func (d Database) ReturnRow(out result.Writer, qp conf.QueryParams) error {
 	var command string
 	err := d.QueryRow("SELECT command FROM history WHERE rowid = ?", qp.Kappa).Scan(&command)
 	if err != nil {
-		return []byte{}, err
+		return err
 	}
-	return []byte(command), nil
+	_, _ = out.WriteString(command)
+	return nil
 }
 
 // DeleteRows deletes a range of rows.
-func (d Database) DeleteRows(qp conf.QueryParams) ([]byte, error) {
+func (d Database) DeleteRows(out result.Writer, qp conf.QueryParams) error {
 	tx, err := d.Begin()
 	if err != nil {
-		return []byte{}, err
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	stmt, err := tx.Prepare(`DELETE FROM history WHERE rowid=?`)
 	if err != nil {
-		return []byte{}, err
+		return err
 	}
 
 	for i := len(qp.Rows) - 1; i >= 0; i-- {
 		_, err = stmt.Exec(qp.Rows[i])
 		if err != nil {
-			return []byte{}, err
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return []byte{}, fmt.Errorf("commit error in DeleteRows: %w", err)
+		return fmt.Errorf("commit error in DeleteRows: %w", err)
 	}
-	return []byte("No errors during deletion."), nil
+	_, _ = out.WriteString("No errors during deletion.")
+	return nil
 }
 
 // HandOver passes the oldest entries, up to limit of them, to deliver in the
@@ -418,7 +420,8 @@ func (d Database) HandOver(limit int, deliver func(export []byte) error) (int, e
 	}
 	defer func() { _ = rows.Close() }()
 	var entries []entry
-	export := result.New(conf.FORMAT_EXPORT)
+	var out bytes.Buffer
+	export := result.New(&out, conf.FORMAT_EXPORT)
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
@@ -430,11 +433,12 @@ func (d Database) HandOver(limit int, deliver func(export []byte) error) (int, e
 	if err := rows.Err(); err != nil {
 		return 0, fmt.Errorf("rows iteration error in HandOver: %w", err)
 	}
+	export.End()
 	if len(entries) == 0 {
 		return 0, nil
 	}
 
-	if err := deliver(export.Formatted()); err != nil {
+	if err := deliver(out.Bytes()); err != nil {
 		return 0, err
 	}
 
@@ -461,18 +465,18 @@ func (d Database) HandOver(limit int, deliver func(export []byte) error) (int, e
 // Think of it as grep -A(fter) / -B(efore) / -C(ontent)
 // Like grep, it goes through the history once and marks the gaps between
 // groups of rows that do not follow each other.
-func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
+func (d Database) ContentQuery(out result.Writer, qp conf.QueryParams) error {
 	groups, err := d.contentGroups(qp)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	stmt, err := d.Prepare(`SELECT ` + historyColumns + ` FROM history WHERE rowid = ?`)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = stmt.Close() }()
 
-	res := result.New(qp.Format)
+	res := result.New(out, qp.Format)
 	for i, group := range groups {
 		if i > 0 {
 			res.Separate()
@@ -483,12 +487,13 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 				continue // Deleted in the meantime
 			}
 			if err != nil {
-				return nil, fmt.Errorf("scan error in ContentQuery: %w", err)
+				return fmt.Errorf("scan error in ContentQuery: %w", err)
 			}
 			e.addTo(res)
 		}
 	}
-	return res.Formatted(), nil
+	res.End()
+	return nil
 }
 
 // contentGroups finds the rows for ContentQuery. It returns the row ids of each
@@ -560,7 +565,7 @@ func (d Database) contentGroups(qp conf.QueryParams) ([][]int, error) {
 // FuzzyQuery returns history entries that fuzzy-match the search term,
 // ranked by match quality. It loads all candidate commands, scores them using
 // the fuzzy package, and returns the entries of the top matches.
-func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
+func (d Database) FuzzyQuery(out result.Writer, qp conf.QueryParams) error {
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 	args := append([]interface{}{qp.User, qp.Host}, filterArgs...)
 
@@ -568,7 +573,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 		WHERE user LIKE ? AND host LIKE ?`+filterClause+`
 		ORDER BY datetime DESC, rowid DESC`, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -582,7 +587,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 		var row int
 		var command string
 		if err := rows.Scan(&row, &command); err != nil {
-			return nil, fmt.Errorf("scan error in FuzzyQuery: %w", err)
+			return fmt.Errorf("scan error in FuzzyQuery: %w", err)
 		}
 		if seen[command] {
 			continue
@@ -592,7 +597,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 		ids = append(ids, row)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows iteration error in FuzzyQuery: %w", err)
+		return fmt.Errorf("rows iteration error in FuzzyQuery: %w", err)
 	}
 
 	matches := fuzzy.Rank(qp.Command, commands)
@@ -609,9 +614,10 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 	for i, m := range matches {
 		best[i] = ids[m.Index]
 	}
-	res := result.New(qp.Format)
+	res := result.New(out, qp.Format)
 	if err := d.addRows(res, best); err != nil {
-		return nil, err
+		return err
 	}
-	return res.Formatted(), nil
+	res.End()
+	return nil
 }
