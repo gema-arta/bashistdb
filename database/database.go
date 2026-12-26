@@ -29,6 +29,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -91,11 +92,32 @@ func useWAL(db *sql.DB) error {
 	}
 }
 
+// createPrivate creates the database file, unless it exists, for its owner only:
+// history holds secrets now and then, while SQLite would go by the umask. The
+// -wal and -shm files get their permissions from the database file.
+func createPrivate(path string) error {
+	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	path, _, _ = strings.Cut(path, "?") // What follows are options for SQLite.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // New returns a new Database instance. It gets the filename for the
 // database from the configuration package. A database without a schema gets
 // one. An existing one is migrated if it has an older schema version than
 // current.
 func New() (Database, error) {
+	if err := createPrivate(conf.Database); err != nil {
+		return Database{}, err
+	}
 	// SQLite3 provides concurrency in the library level, thus we don't
 	// need to implement locking. WAL mode and busy_timeout help concurrent
 	// shells and server handlers avoid SQLITE_BUSY errors.

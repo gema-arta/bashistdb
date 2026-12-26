@@ -33,20 +33,12 @@ import (
 )
 
 func TestNew(t *testing.T) {
-	f, err := os.CreateTemp("", "test-bashistdb")
-	if err != nil {
-		l.Fatalln(err)
-	}
-	defer func() { _ = f.Close() }()
-	db := f.Name()
-	conf.Database = db
-	_ = f.Close()
-	_ = os.Remove(db)
+	conf.Database = filepath.Join(t.TempDir(), "test.sqlite3")
 	testdb, err := New()
 	if err != nil {
 		l.Fatalln(err)
 	}
-	defer func() { _ = os.Remove(db) }()
+	defer func() { _ = testdb.Close() }()
 
 	// Test add record
 	tt := time.Date(2015, 1, 1, 1, 1, 0, 0, time.UTC)
@@ -92,6 +84,7 @@ func TestNew(t *testing.T) {
 	}
 
 	// Test some of migration
+	_ = testdb.Close()
 	testdb, err = New()
 	if err != nil {
 		l.Fatalln(err)
@@ -276,21 +269,30 @@ Last 10 commands user %@% ran:
 // newTestDB creates a fresh test database and returns it with cleanup function.
 func newTestDB(t *testing.T) (Database, func()) {
 	t.Helper()
-	f, err := os.CreateTemp("", "test-bashistdb-*.db")
+	db, err := NewWithPath(filepath.Join(t.TempDir(), "test.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbPath := f.Name()
-	_ = f.Close()
-	_ = os.Remove(dbPath)
-	conf.Database = dbPath
-	db, err := New()
+	return db, func() { _ = db.Close() }
+}
+
+// History holds secrets now and then; other users have no business reading it.
+func TestNewDatabaseIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.sqlite3")
+	db, err := NewWithPath(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return db, func() {
-		_ = db.Close()
-		_ = os.Remove(dbPath)
+	defer func() { _ = db.Close() }()
+
+	for _, f := range []string{path, path + "-wal"} {
+		info, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm&0077 != 0 {
+			t.Errorf("%s should be accessible by its owner only, got %v", filepath.Base(f), perm)
+		}
 	}
 }
 
