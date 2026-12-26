@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -158,5 +159,57 @@ func TestServeBacksOffOnAcceptErrors(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed < 3*100*time.Millisecond {
 		t.Errorf("serve should pause between failed accepts; 3 failures took %v", elapsed)
+	}
+}
+
+// connect opens a connection to the test server, sends it some bytes and
+// leaves it open until the test ends.
+func connect(t *testing.T, send []byte) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", conf.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.Write(send); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+func lastCommands() conf.QueryParams {
+	return conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: 5, User: "%", Host: "%", Command: "%%", Format: conf.FORMAT_COMMAND_LINE}
+}
+
+func TestIdleConnectionsDoNotBlockClients(t *testing.T) {
+	setServerDB(t)
+	startServer(t)
+	for i := 0; i < maxConcurrentConns+10; i++ {
+		connect(t, nil)
+	}
+	time.Sleep(100 * time.Millisecond) // Let the server accept them all.
+
+	conf.Operation = conf.OP_QUERY
+	conf.QParams = lastCommands()
+	if _, err := clientStdout(t, ClientMode); err != nil {
+		t.Errorf("connections that send nothing should not keep a client out, got: %v", err)
+	}
+}
+
+func TestAnnouncedSizeTakesNoMemory(t *testing.T) {
+	setServerDB(t)
+	startServer(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	// The start of a gob message of 9 MiB: the number of bytes of its length, negated, and the length.
+	for i := 0; i < 10; i++ {
+		connect(t, []byte{0xfd, 0x90, 0x00, 0x00})
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > 5<<20 {
+		t.Errorf("the server should allocate memory for what it receives, not for what is announced; it took %d MiB", got>>20)
 	}
 }

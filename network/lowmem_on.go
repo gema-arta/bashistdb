@@ -22,3 +22,6 @@ package network
 // lowmem tells whether this is a lowmem build, which returns memory to the
 // system as soon as it can.
 const lowmem = true
+
+// maxKeyDerivations is how many keys may be derived at once, at 32 MiB each.
+const maxKeyDerivations = 1

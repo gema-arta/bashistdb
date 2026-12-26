@@ -21,6 +21,7 @@ package network
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -82,14 +83,11 @@ func ServerMode() error {
 // maxConcurrentConns bounds simultaneously handled client connections.
 const maxConcurrentConns = 64
 
-// maxEncryptedMessageSize bounds the raw encrypted payload read from a peer.
-const maxEncryptedMessageSize = 64 << 20 // 64 MiB
-
 // serve accepts connections until the listener closes.
-func serve(s net.Listener) error {
-	sem := make(chan struct{}, maxConcurrentConns)
+func serve(l net.Listener) error {
+	s := newSlots(maxConcurrentConns)
 	for {
-		conn, err := s.Accept()
+		conn, err := l.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return err
@@ -100,17 +98,17 @@ func serve(s net.Listener) error {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		select {
-		case sem <- struct{}{}:
-			conf.Log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
-			go func() {
-				defer func() { <-sem }()
-				handleConn(conn)
-			}()
-		default:
+		v := s.enter(conn)
+		if v == nil {
 			conf.Log.Info.Printf("Rejecting connection from %s: too many concurrent connections.\n", conn.RemoteAddr())
 			_ = conn.Close()
+			continue
 		}
+		conf.Log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
+		go func() {
+			defer s.leave(v)
+			handleConn(v, func() bool { return s.trust(v) })
+		}()
 	}
 }
 
@@ -169,15 +167,11 @@ func exchange(msg Message) (Message, error) {
 	conf.Log.Info.Println("Sent request.")
 
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
-	encrypted, err = receive(conn)
+	reply, err := receive(context.Background(), conn)
 	if err != nil {
 		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 			return Message{}, errors.New("server did not respond within 60 seconds")
 		}
-		return Message{}, err
-	}
-	reply, err := decrypt(encrypted)
-	if err != nil {
 		return Message{}, err
 	}
 
@@ -190,21 +184,18 @@ func exchange(msg Message) (Message, error) {
 	return reply, nil
 }
 
-// handleConn is the server code that handles clients (reads message type and performs relevant operation)
-func handleConn(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
-
+// handleConn is the server code that handles clients (reads message type and performs relevant operation).
+// It calls trust once the client has proven to hold the key, and stops if that returns false.
+func handleConn(conn *visitor, trust func() bool) {
 	// Deadline for reading the client message.
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(receiveTimeout))
 
-	encrypted, err := receive(conn)
+	msg, err := receive(conn.ctx, conn)
 	if err != nil {
 		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
 		return
 	}
-	msg, err := decrypt(encrypted)
-	if err != nil {
-		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
+	if !trust() {
 		return
 	}
 
@@ -251,7 +242,7 @@ func handleConn(conn net.Conn) {
 		reply.Type = LOGINFO
 	}
 	reply.Error = failed
-	encrypted, err = encrypt(reply)
+	encrypted, err := encrypt(reply)
 	if err != nil {
 		conf.Log.Println(err)
 		return
