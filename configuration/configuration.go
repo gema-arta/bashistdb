@@ -148,6 +148,7 @@ func parseCustomFlags() {
 	// Detect if there is a QUERY in the command line (that is non-flag arguments)
 	if len(flag.Args()) > 0 {
 		querySet = true
+		OptionInQuery = optionIn(flag.Args()[1:])
 	}
 
 	// Detect if there are data coming from stdin:
@@ -155,6 +156,17 @@ func parseCustomFlags() {
 	if err == nil && (stats.Mode()&os.ModeCharDevice) != os.ModeCharDevice {
 		stdinSet = true
 	}
+}
+
+// optionIn returns the first of the arguments that is one of our options.
+func optionIn(args []string) string {
+	for _, arg := range args {
+		name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if strings.HasPrefix(arg, "-") && flag.Lookup(name) != nil {
+			return arg
+		}
+	}
+	return ""
 }
 
 // checkFlagCombination checks if non-compatible flags were used

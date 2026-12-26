@@ -93,3 +93,22 @@ func TestQueryFailsIfItsResultCanNotBeWritten(t *testing.T) {
 		t.Errorf("a result that can not be written should be an error, got: %v", err)
 	}
 }
+
+func TestHintIfOptionsFollowTheQuery(t *testing.T) {
+	setDB(t, "  1  2026-01-10T12:00:00+0000 git status\n")
+	args, option := os.Args, conf.OptionInQuery
+	defer func() { os.Args, conf.OptionInQuery = args, option }()
+	conf.OptionInQuery = "-f"
+	var log strings.Builder
+	conf.Log.SetOutput(&log)
+	defer conf.Log.SetOutput(os.Stderr)
+
+	if _, err := printed(t, all); err != nil || log.Len() != 0 {
+		t.Errorf("a query that finds something needs no hint, got %q, %v", log.String(), err)
+	}
+	nothing := all
+	nothing.Command = "%git -f json%"
+	if _, err := printed(t, nothing); err != nil || !strings.Contains(log.String(), "-f") {
+		t.Errorf("there should be a hint about -f, got %q, %v", log.String(), err)
+	}
+}

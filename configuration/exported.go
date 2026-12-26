@@ -36,6 +36,8 @@ var (
 	Error     error       // Will contain an error message if configuration setup failed
 	Hostname  string      // Hostname is the hostname detected or explicitly set
 	QParams   QueryParams // Parameters to query
+
+	OptionInQuery string // The first option that follows the query, and so is a part of it
 )
 
 // Log is the main logger to log to. It is silent until Parse sets it up.
@@ -130,6 +132,15 @@ func Parse() {
 	}
 }
 
+// HintIfEmpty tells the user about an option that ended up in the query, if the
+// result of that query, which has the given size, is empty.
+func HintIfEmpty(size int) {
+	empty := size == 0 || QParams.Format == FORMAT_JSON && size == len("[\n\n]")
+	if empty && OptionInQuery != "" {
+		Log.Printf("Nothing found. Options go before the query; here %s is a part of it.", OptionInQuery)
+	}
+}
+
 // PrintHelp prints the help text.
 func PrintHelp(w io.Writer) {
 	_, _ = fmt.Fprintln(w, ""+`Usage of bashistdb.
@@ -142,7 +153,7 @@ The query is run against the command lines only. Special flags exist for user
 and hostname search. SQLite wildcard operators are percent (%) instead of
 asterisk (*) and undercore (_) instead of question mark (?). You may use
 backslash (\) to escape. The query term always run with both a wildcard prefix
-and suffix. Think of it as grep.
+and suffix. Think of it as grep. Options go before the query.
 
 Available options:
     -db FILE

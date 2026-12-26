@@ -21,6 +21,7 @@ package local
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 
 	conf "github.com/andmarios/bashistdb/configuration"
@@ -32,6 +33,18 @@ import (
 // nothing and a pager does not keep the database busy. The memory is taken as
 // it is needed.
 const outputBuffer = 1 << 20
+
+// A counter counts the bytes written to a Writer.
+type counter struct {
+	io.Writer
+	written int
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	n, err := c.Writer.Write(p)
+	c.written += n
+	return n, err
+}
 
 // Run is the local process of bashistdb.
 func Run() error {
@@ -54,14 +67,17 @@ func Run() error {
 		// as we may run it every time we hit ENTER in a bash prompt.
 		conf.Log.Info.Println(stats)
 	case conf.OP_QUERY:
-		out := bufio.NewWriterSize(os.Stdout, outputBuffer)
+		stdout := &counter{Writer: os.Stdout}
+		out := bufio.NewWriterSize(stdout, outputBuffer)
 		if err := db.WriteQuery(out, conf.QParams); err != nil {
 			return err
 		}
+		size := stdout.written + out.Buffered()
 		_ = out.WriteByte('\n')
 		if err := out.Flush(); err != nil {
 			return fmt.Errorf("could not write the result: %w", err)
 		}
+		conf.HintIfEmpty(size)
 	}
 	return nil
 }

@@ -111,6 +111,7 @@ func resetFlags(args ...string) {
 	User = ""
 	Hostname = ""
 	QParams = *new(QueryParams)
+	OptionInQuery = ""
 }
 
 func TestParse(t *testing.T) {

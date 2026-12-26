@@ -151,6 +151,7 @@ func ClientMode() error {
 		if err := out.Flush(); err != nil {
 			return fmt.Errorf("could not write the result: %w", err)
 		}
+		conf.HintIfEmpty(len(reply.Payload))
 	default:
 		return errors.New("unknown function")
 	}
