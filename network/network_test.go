@@ -3,6 +3,7 @@ package network
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -347,5 +348,28 @@ func TestClientFailsIfItsResultCanNotBeWritten(t *testing.T) {
 	defer func() { os.Stdout = stdout }()
 	if err := ClientMode(); err == nil || !strings.Contains(err.Error(), "no space left") {
 		t.Errorf("a result that can not be written should be an error, got: %v", err)
+	}
+}
+
+// A server says nothing to those who do not hold its key, so the client has to tell.
+func TestClientNamesAWrongPassphrase(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	conf.Address = l.Addr().String()
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = receive(context.Background(), conn, func(context.Context, []byte) (Message, error) {
+			return Message{}, errors.New("could not decrypt message")
+		})
+		_ = conn.Close()
+	}()
+	if _, err := exchange(Message{Type: QUERY}); err == nil || !strings.Contains(err.Error(), "passphrase") {
+		t.Errorf("the error should mention the passphrase, got: %v", err)
 	}
 }

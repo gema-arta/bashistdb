@@ -194,6 +194,9 @@ func exchange(msg Message) (Message, error) {
 		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 			return Message{}, errors.New("server did not respond within 60 seconds")
 		}
+		if err == io.EOF { // This is how it treats strangers.
+			return Message{}, errors.New("the server hung up without a reply; check that it has the same passphrase")
+		}
 		return Message{}, err
 	}
 
