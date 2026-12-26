@@ -148,6 +148,8 @@ Update a variable in the configuration:
 Messages are encrypted using NaCl secret-key authenticated encryption and
 scrypt key derivation. Check <https://github.com/andmarios/crypto/nacl/saltsecret>
 if you are interested for a higher lever wrapper for golang's crypto/nacl/secretbox.
+Each request brings along a random key for its reply, so that the slow key derivation
+is only needed once.
 
 1: By default the server listens on all network interfaces. `-listen ADDRESS`
 keeps it to one address, for example `-listen 127.0.0.1`. The address can also

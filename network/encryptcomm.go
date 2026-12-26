@@ -38,7 +38,8 @@ import (
 //	msg -> [GOB] -> [ENCRYPT] -> [GOB] -> (network) -> [de-GOB] -> [DECRYPT] -> [de-GOB] -> msg
 //
 // The inner gob turns the message into bytes to encrypt, the outer one tells
-// the receiver where the encrypted bytes end.
+// the receiver where the encrypted bytes end. Requests are encrypted with the
+// passphrase, replies with a key that comes with the request; see replykey.go.
 
 // Whether a message comes from someone who holds the key shows only after the
 // whole of it has been read and decrypted. What follows bounds the memory that
@@ -53,7 +54,7 @@ const (
 )
 
 var (
-	// keyDerivations bounds the keys derived at once. Each message has a key of
+	// keyDerivations bounds the keys derived at once. Each request has a key of
 	// its own, and deriving it with scrypt takes 32 MiB.
 	keyDerivations = make(gate, maxKeyDerivations)
 	// largeMessages bounds the messages above smallMessageSize received at once.
@@ -102,8 +103,8 @@ func dispatch(conn net.Conn, encrypted []byte) error {
 	return gob.NewEncoder(conn).Encode(encrypted)
 }
 
-// receive reads a message and decrypts it. It gives up when ctx ends.
-func receive(ctx context.Context, conn net.Conn) (Message, error) {
+// receive reads a message and decrypts it with the given function. It gives up when ctx ends.
+func receive(ctx context.Context, conn net.Conn, decrypt func(context.Context, []byte) (Message, error)) (Message, error) {
 	header, size, err := readHeader(conn)
 	if err != nil {
 		return Message{}, err

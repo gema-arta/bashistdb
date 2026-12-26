@@ -52,6 +52,8 @@ type Message struct {
 	Version  string
 	ShellPID string
 	Workdir  string
+	// ReplyKey is the key that a request brings along for its reply.
+	ReplyKey []byte
 	// Error marks a payload that is an error message rather than a result.
 	// It rides on the usual message type so that older clients, which do not
 	// know the flag, keep handling the payload as they always did.
@@ -158,6 +160,7 @@ const dialTimeout = 10 * time.Second
 // replies with an error, that is the error returned.
 func exchange(msg Message) (Message, error) {
 	msg.Version = version.Version
+	msg.ReplyKey = newReplyKey()
 	// This takes a while. Do it before the server starts waiting for us.
 	encrypted, err := encrypt(msg)
 	if err != nil {
@@ -178,7 +181,9 @@ func exchange(msg Message) (Message, error) {
 	conf.Log.Info.Println("Sent request.")
 
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
-	reply, err := receive(context.Background(), conn)
+	reply, err := receive(context.Background(), conn, func(ctx context.Context, encrypted []byte) (Message, error) {
+		return decryptReply(ctx, encrypted, msg.ReplyKey)
+	})
 	if err != nil {
 		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 			return Message{}, errors.New("server did not respond within 60 seconds")
@@ -201,7 +206,7 @@ func handleConn(conn *visitor, trust func() bool) {
 	// Deadline for reading the client message.
 	_ = conn.SetDeadline(time.Now().Add(receiveTimeout))
 
-	msg, err := receive(conn.ctx, conn)
+	msg, err := receive(conn.ctx, conn, decrypt)
 	if err != nil {
 		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
 		return
@@ -259,7 +264,7 @@ func handleConn(conn *visitor, trust func() bool) {
 		reply.Type = LOGINFO
 	}
 	reply.Error = failed
-	encrypted, err := encrypt(reply)
+	encrypted, err := encryptReply(reply, msg.ReplyKey)
 	if err != nil {
 		conf.Log.Println(err)
 		return

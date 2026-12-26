@@ -76,7 +76,7 @@ func TestReceive(t *testing.T) {
 		}
 		a, b := net.Pipe()
 		go func() { _ = dispatch(a, encrypted) }()
-		msg, err := receive(context.Background(), b)
+		msg, err := receive(context.Background(), b, decrypt)
 		if err != nil || msg.Type != HISTORY || !bytes.Equal(msg.Payload, payload) {
 			t.Errorf("%s message should arrive as it was sent, got type %q, %d bytes, error %v", name, msg.Type, len(msg.Payload), err)
 		}
@@ -89,7 +89,7 @@ func TestReceiveRefusesOversizedMessages(t *testing.T) {
 	defer func() { _, _ = a.Close(), b.Close() }()
 	go func() { _, _ = a.Write([]byte{0xfc, 0x04, 0x00, 0x00, 0x01}) }() // 64 MiB and a byte
 
-	if _, err := receive(context.Background(), b); err == nil || !strings.Contains(err.Error(), "too large") {
+	if _, err := receive(context.Background(), b, decrypt); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("a message above the limit should be refused by its header, got: %v", err)
 	}
 }
