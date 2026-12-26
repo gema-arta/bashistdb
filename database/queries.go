@@ -23,6 +23,7 @@ package database
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -416,14 +417,40 @@ func (d Database) DeleteRows(out result.Writer, qp conf.QueryParams) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit error in DeleteRows: %w", err)
 	}
-	// The write-ahead log still has the pages from before. Emptying it fails if
-	// others use the database for longer than the busy timeout; the rows are
-	// deleted all the same, and SQLite writes over the log later on.
-	var busy, frames, moved int
-	if err := d.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil || busy != 0 {
-		conf.Log.Info.Println("Could not empty the write-ahead log after deleting rows:", busy, err)
-	}
 	_, _ = fmt.Fprintf(out, "Deleted %d of %d rows.", deleted, len(qp.Rows))
+	if err := d.emptyLog(); err != nil {
+		_, _ = fmt.Fprintf(out, " Their text is still in the write-ahead log of the database (%s).", err)
+	}
+	return nil
+}
+
+// emptyLog empties the write-ahead log, which still has the pages from before
+// the latest changes. SQLite does so when the last user closes the database, but
+// a server never does. It has to wait for everyone who reads, and nobody can
+// write in the meantime, so it gives up early.
+func (d Database) emptyLog() error {
+	ctx := context.Background()
+	conn, err := d.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var timeout int
+	if err := conn.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout = 500`); err != nil {
+		return err
+	}
+	defer func() { _, _ = conn.ExecContext(ctx, fmt.Sprintf(`PRAGMA busy_timeout = %d`, timeout)) }()
+
+	var busy, frames, moved int
+	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("others are using it")
+	}
 	return nil
 }
 
