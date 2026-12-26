@@ -25,6 +25,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -284,6 +285,9 @@ func addRecord(t *testing.T, db Database, user, host, command string, at time.Ti
 
 // History holds secrets now and then; other users have no business reading it.
 func TestNewDatabaseIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such permissions")
+	}
 	path := filepath.Join(t.TempDir(), "new.sqlite3")
 	db, err := NewWithPath(path)
 	if err != nil {

@@ -27,7 +27,7 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 	defer func() { _ = os.Remove(tmpPath) }()
 
 	confFile = tmpPath
-	Database = "/tmp/test.db"
+	Database = filepath.Join(t.TempDir(), "test.db") // Is absolute on any system.
 	remote = "10.0.0.1"
 	listen = "127.0.0.1"
 	port = "25625"
@@ -58,7 +58,7 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 	}
 
 	// Verify round-trip: values should match
-	if v, ok := parsed["database"]; !ok || v != "/tmp/test.db" {
+	if v, ok := parsed["database"]; !ok || v != Database {
 		t.Fatalf("database field wrong, got: %v", parsed["database"])
 	}
 	if v, ok := parsed["remote"]; !ok || v != "10.0.0.1" {
@@ -128,7 +128,7 @@ func TestWriteConfFileSpecialChars(t *testing.T) {
 	defer func() { _ = os.Remove(tmpPath) }()
 
 	confFile = tmpPath
-	Database = `/tmp/path with "quotes" and \backslash`
+	Database = filepath.Join(t.TempDir(), `path with "quotes" and \backslash`)
 	remote = ""
 	port = "25625"
 	Key = []byte(`pass"word`)

@@ -5,12 +5,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/llog"
 )
+
+func findBash(t *testing.T) string {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil || runtime.GOOS == "windows" { // There it is the one of WSL, which has other paths.
+		t.Skip("needs bash")
+	}
+	return bash
+}
 
 func TestApplyIdempotent(t *testing.T) {
 	home := t.TempDir()
@@ -40,10 +50,7 @@ func TestApplyIdempotent(t *testing.T) {
 
 // Our command joins whatever the user already has in PROMPT_COMMAND.
 func TestPromptCommandStaysValid(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("needs bash")
-	}
+	bash := findBash(t)
 	bashrc := filepath.Join(t.TempDir(), "bashrc")
 	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
 		t.Fatal(err)
@@ -114,6 +121,9 @@ func TestApplyKeepsACopyOfTheHistory(t *testing.T) {
 	if data, _ := os.ReadFile(copies[0]); string(data) != original {
 		t.Errorf("the copy should hold the original history, got %q", data)
 	}
+	if runtime.GOOS == "windows" {
+		return // It has no such permissions.
+	}
 	if info, err := os.Stat(copies[0]); err != nil || info.Mode().Perm() != 0600 {
 		t.Errorf("the copy should be accessible by its owner only, got %v, %v", info.Mode(), err)
 	}
@@ -134,10 +144,7 @@ func TestApplyAfterUnterminatedLastLine(t *testing.T) {
 
 // The prompt comes after the command, which may have changed the directory.
 func TestPromptCommandTellsWhereTheCommandRan(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("needs bash")
-	}
+	bash := findBash(t)
 	dir := t.TempDir()
 	bashrc := filepath.Join(dir, "bashrc")
 	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
@@ -165,10 +172,7 @@ prompt second`
 
 // An empty line adds nothing to the history, so there is nothing to send.
 func TestPromptCommandSendsEachCommandOnce(t *testing.T) {
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("needs bash")
-	}
+	bash := findBash(t)
 	bashrc := filepath.Join(t.TempDir(), "bashrc")
 	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
 		t.Fatal(err)
