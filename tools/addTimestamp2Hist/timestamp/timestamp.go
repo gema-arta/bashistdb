@@ -9,6 +9,7 @@ package timestamp
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -49,4 +50,36 @@ func Convert(history []byte, months int) []byte {
 		}
 	}
 	return out.Bytes()
+}
+
+// Update adds the timestamps missing from a history file, see Convert. It
+// copies the original next to it first and returns the path of the copy, which
+// is empty if there was nothing to change.
+func Update(path string, months int) (backup string, err error) {
+	original, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	converted := Convert(original, months)
+	if bytes.Equal(original, converted) {
+		return "", nil
+	}
+	backup = path + ".bak-" + time.Now().Format("20060102T150405")
+	if err := writeNew(backup, original); err != nil {
+		return "", fmt.Errorf("could not copy the original: %w", err)
+	}
+	return backup, os.WriteFile(path, converted, 0600)
+}
+
+// writeNew writes a file that must not exist yet.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

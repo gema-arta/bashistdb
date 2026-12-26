@@ -4,7 +4,10 @@ bash history file. You may choose the starting date as X months
 before now. Then the utility will add timestamps at equal
 intervals for every line in history.
 
-	$ addTimestamp2Hist ~/.bash_history
+	$ addTimestamp2Hist -f ~/.bash_history -since 24 -write
+
+Without -write it prints the result. With it, it keeps the original
+next to the file, with .bak-DATE added to its name.
 */
 package main
 
@@ -30,21 +33,22 @@ var (
 func main() {
 	flag.Parse()
 
+	if *write {
+		backup, err := timestamp.Update(*historyFile, *duration)
+		if err != nil {
+			log.Fatalln(err)
+		}
+		if backup == "" {
+			fmt.Println("The history file has timestamps already.")
+		} else {
+			fmt.Println("History file converted, the original is at", backup)
+		}
+		return
+	}
+
 	historyIn, err := os.ReadFile(*historyFile)
 	if err != nil {
 		log.Fatalln(err)
 	}
-	historyOut := timestamp.Convert(historyIn, *duration)
-
-	if !*write {
-		fmt.Println(string(historyOut))
-	} else {
-		err = os.WriteFile(*historyFile, historyOut, 0600)
-
-		if err != nil {
-			fmt.Println(err)
-		} else {
-			fmt.Println("History file converted.")
-		}
-	}
+	fmt.Println(string(timestamp.Convert(historyIn, *duration)))
 }

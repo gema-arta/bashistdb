@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/tools/addTimestamp2Hist/timestamp"
@@ -86,41 +85,16 @@ func Apply(write bool) error {
 // stampHistory adds the timestamps missing from a bash history file. It copies
 // the original next to it first.
 func stampHistory(path string) error {
-	historyIn, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	backup, err := timestamp.Update(path, 12)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		conf.Log.Info.Println("There is no " + path + " to add timestamps to.")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("could not read bash_history: %w", err)
-	}
-
-	historyOut := timestamp.Convert(historyIn, 12)
-	if bytes.Equal(historyIn, historyOut) {
+	case err != nil:
+		return fmt.Errorf("could not add timestamps to bash_history: %w", err)
+	case backup == "":
 		conf.Log.Info.Println(path + " has timestamps already.")
-		return nil
+	default:
+		conf.Log.Println("Updated " + path + ", the original is at " + backup)
 	}
-
-	backup := path + ".bak-" + time.Now().Format("20060102T150405")
-	if err := writeNew(backup, historyIn); err != nil {
-		return fmt.Errorf("could not copy bash_history: %w", err)
-	}
-	if err := os.WriteFile(path, historyOut, 0600); err != nil {
-		return fmt.Errorf("could not write bash_history: %w", err)
-	}
-	conf.Log.Println("Updated " + path + ", the original is at " + backup)
 	return nil
-}
-
-// writeNew writes a file that must not exist yet.
-func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
 }

@@ -74,7 +74,7 @@ Add distinct timestamps to your current bash_history:
     $ addTimestamp2Hist -since 24 -write
 
 This will create timestamps for your current commands that span equally accross
-the 24 last months.
+the 24 last months. The original is kept as `~/.bash_history.bak-DATE`.
 
 ### Upgrading ###
 

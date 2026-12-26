@@ -1,7 +1,11 @@
 package timestamp
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"testing"
 )
 
@@ -52,5 +56,42 @@ func TestConvertStampsLinesBeforeTheFirstTimestamp(t *testing.T) {
 	}
 	if again := Convert(got, 12); string(again) != string(got) {
 		t.Errorf("converting again should change nothing.\nFirst : %q\nSecond: %q", got, again)
+	}
+}
+
+func TestUpdateKeepsACopy(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "history")
+	const original = "ls\npwd\n"
+	if err := os.WriteFile(file, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := Update(file, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(backup); err != nil || string(data) != original {
+		t.Errorf("the copy should hold the original history, got %q, %v", data, err)
+	}
+	if data, _ := os.ReadFile(file); string(data) == original {
+		t.Error("the history should have timestamps now")
+	}
+	if backup, err := Update(file, 12); backup != "" || err != nil {
+		t.Errorf("there is nothing to change the second time, got a copy at %q, %v", backup, err)
+	}
+}
+
+func TestUpdateReportsFailure(t *testing.T) {
+	if _, err := Update(filepath.Join(t.TempDir(), "nothing"), 12); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a file that does not exist should be an error, got: %v", err)
+	}
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return // Permissions do not stop us there.
+	}
+	file := filepath.Join(t.TempDir(), "history")
+	if err := os.WriteFile(file, []byte("ls\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(file, 12); err == nil {
+		t.Error("a file that can not be written should be an error")
 	}
 }
