@@ -223,11 +223,12 @@ CI/CD
 -----
 
 CI runs automatically on every push to `master` and on pull requests. It checks formatting,
-runs `go vet`, `golangci-lint`, `govulncheck`, tests (with race detector), and builds both
-standard and lowmem variants.
+runs `go vet`, `golangci-lint`, `govulncheck`, and builds both standard and lowmem variants.
+The tests run with the race detector on Linux, macOS and Windows, for both variants.
 
-Tagged releases (`v*`) produce cross-platform binaries for Linux (amd64, arm64),
-macOS (amd64, arm64), and Windows (amd64) — each in standard and lowmem variants.
+Tagged releases (`v*`) have to pass the same tests first. They produce cross-platform
+binaries for Linux (amd64, arm64), macOS (amd64, arm64), and Windows (amd64) — each in
+standard and lowmem variants.
 Binaries are published as GitHub Release assets.
 
 ### Docker ###

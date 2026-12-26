@@ -13,7 +13,12 @@ env:
   CGO_ENABLED: "1"
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  # Everything else needs the binaries, so nothing is published if a test fails.
   build-binaries:
+    needs: test
     strategy:
       matrix:
         include:
