@@ -305,6 +305,15 @@ func parseEntry(line string) (e entry, kind int) {
 	return e, kind
 }
 
+// An import holds the write lock of the database while it adds entries. Every
+// maxWriting it lets go of the lock for a writePause, so that others can add
+// theirs before their busyTimeout ends. SQLite keeps no queue for the lock;
+// those who wait check at least every 100 ms whether it is free.
+const (
+	maxWriting = time.Second
+	writePause = 150 * time.Millisecond
+)
+
 // AddFromBuffer reads from a buffered Reader and scans for lines that match
 // history command's structure:
 //
@@ -321,6 +330,9 @@ func parseEntry(line string) (e entry, kind int) {
 // the entries read and those failed to insert into the database —usually
 // because they already exist. It reports the results in a sentence (stats
 // string) because we don't anything fancier currently.
+//
+// If it fails, a part of a long import may be in the database already. It does
+// no harm to import the same entries again.
 func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir string) (stats string, e error) {
 	tx, err := d.Begin()
 	if err != nil {
@@ -328,12 +340,34 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	}
 	defer func() { _ = tx.Rollback() }()
 	stmt := tx.Stmt(d.insert)
+	var writing time.Time // When this transaction got the write lock
 	total, failed := 0, 0
 	var once sync.Once
 
+	letOthersWrite := func() error {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit transaction: %w", err)
+		}
+		time.Sleep(writePause)
+		next, err := d.Begin()
+		if err != nil {
+			return fmt.Errorf("begin transaction: %w", err)
+		}
+		tx, stmt, writing = next, next.Stmt(d.insert), time.Time{}
+		return nil
+	}
+
 	store := func(e entry) error {
+		if !writing.IsZero() && time.Since(writing) > maxWriting {
+			if err := letOthersWrite(); err != nil {
+				return err
+			}
+		}
 		_, offset := e.t.Zone()
 		_, err := stmt.Exec(e.user, e.host, e.command, e.t.UTC(), e.shellpid, e.workdir, offset)
+		if writing.IsZero() {
+			writing = time.Now()
+		}
 		// A duplicate is in the database already. We expect for ease of use,
 		// the user to resubmit the whole history from time to time.
 		if driverErr, ok := err.(sqlite3.Error); ok && driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
