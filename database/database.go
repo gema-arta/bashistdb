@@ -72,7 +72,9 @@ func sqliteDSN(path string) string {
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	return fmt.Sprintf("%s%s_busy_timeout=%d", path, sep, busyTimeout.Milliseconds())
+	// Commands may be deleted for the secrets in them. SQLite would only mark
+	// their place in the file as free; secure_delete overwrites it.
+	return fmt.Sprintf("%s%s_busy_timeout=%d&_secure_delete=on", path, sep, busyTimeout.Milliseconds())
 }
 
 // useWAL switches the database to write-ahead logging, which the file then

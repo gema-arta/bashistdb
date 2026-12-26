@@ -110,6 +110,22 @@ Each entry takes one line. If a command spans several lines or a name has spaces
 it, the line starts with `% ` and its fields are percent-encoded. Older versions of
 bashistdb skip such lines.
 
+### Deleting commands ###
+
+Queries show the row id of each command. Use it to delete the command:
+
+    $ bashistdb <SEARCH TERM>
+    $ bashistdb -del 12,20-25
+
+This also wipes the command from the database file. Older versions of bashistdb left
+the text of deleted commands in there; `sqlite3 ~/.bashistdb.sqlite3 VACUUM` removes it,
+but may give your commands new row ids. The command is still in your `~/.bash_history`.
+If you import that again, the command comes back.
+
+It is easier to keep a command out from the start: if HISTCONTROL is `ignorespace` or
+`ignoreboth`, as it is on many systems, bash forgets commands that start with a space,
+and bashistdb never sees them.
+
 ### Server - Client mode ###
 
 Start your server¹:

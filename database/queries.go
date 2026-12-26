@@ -407,6 +407,13 @@ func (d Database) DeleteRows(out result.Writer, qp conf.QueryParams) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit error in DeleteRows: %w", err)
 	}
+	// The write-ahead log still has the pages from before. Emptying it fails if
+	// others use the database for longer than the busy timeout; the rows are
+	// deleted all the same, and SQLite writes over the log later on.
+	var busy, frames, moved int
+	if err := d.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil || busy != 0 {
+		conf.Log.Info.Println("Could not empty the write-ahead log after deleting rows:", busy, err)
+	}
 	_, _ = out.WriteString("No errors during deletion.")
 	return nil
 }
