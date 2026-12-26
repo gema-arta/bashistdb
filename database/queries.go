@@ -385,7 +385,7 @@ func (d Database) ReturnRow(out result.Writer, qp conf.QueryParams) error {
 	return nil
 }
 
-// DeleteRows deletes a range of rows.
+// DeleteRows deletes the rows with the given row ids. It fails if there are none of them.
 func (d Database) DeleteRows(out result.Writer, qp conf.QueryParams) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -398,11 +398,20 @@ func (d Database) DeleteRows(out result.Writer, qp conf.QueryParams) error {
 		return err
 	}
 
+	var deleted int64
 	for i := len(qp.Rows) - 1; i >= 0; i-- {
-		_, err = stmt.Exec(qp.Rows[i])
+		res, err := stmt.Exec(qp.Rows[i])
 		if err != nil {
 			return err
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		deleted += n
+	}
+	if deleted == 0 {
+		return errors.New("there are no such rows to delete")
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit error in DeleteRows: %w", err)
@@ -414,7 +423,7 @@ func (d Database) DeleteRows(out result.Writer, qp conf.QueryParams) error {
 	if err := d.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil || busy != 0 {
 		conf.Log.Info.Println("Could not empty the write-ahead log after deleting rows:", busy, err)
 	}
-	_, _ = out.WriteString("No errors during deletion.")
+	_, _ = fmt.Fprintf(out, "Deleted %d of %d rows.", deleted, len(qp.Rows))
 	return nil
 }
 

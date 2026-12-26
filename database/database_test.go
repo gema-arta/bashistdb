@@ -147,8 +147,14 @@ func TestNew(t *testing.T) {
 		{ // delete rows
 			params: conf.QueryParams{Type: conf.DELETE, Rows: []int{21, 22, 10000}},
 			expect: OK,
-			want:   "No errors during deletion.",
+			want:   "Deleted 2 of 3 rows.",
 			test:   "delete rows",
+		},
+		{ // none of the rows exists
+			params: conf.QueryParams{Type: conf.DELETE, Rows: []int{21, 10000}},
+			expect: ER,
+			want:   "",
+			test:   "delete rows that do not exist",
 		},
 		{ // check row deleted
 			params: conf.QueryParams{Type: conf.QUERY_ROW, Kappa: 21, User: "user1", Host: "host1", Command: "%%"},
