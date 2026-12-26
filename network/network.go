@@ -215,10 +215,16 @@ func handleConn(conn *visitor, trust func() bool) {
 
 	// Logged only once the client has proven to hold the key: logging costs
 	// a database write and a reverse lookup, which strangers should not be
-	// able to trigger.
-	if err := db.LogConn(conn.RemoteAddr()); err != nil {
-		conf.Log.Info.Println("ERROR:", err.Error())
-	}
+	// able to trigger. The write may have to wait for others that write; the
+	// reply does not wait for it, only the slot of the connection does.
+	logged := make(chan struct{})
+	go func(db database.Database) {
+		defer close(logged)
+		if err := db.LogConn(conn.RemoteAddr()); err != nil {
+			conf.Log.Info.Println("ERROR:", err.Error())
+		}
+	}(db)
+	defer func() { <-logged }()
 
 	if msg.Version != version.Version {
 		conf.Log.Info.Println("Client runs different bashistdb version from server:", msg.Version)

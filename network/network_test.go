@@ -52,6 +52,19 @@ func loggedConnections(t *testing.T) int {
 	return n
 }
 
+// expectLoggedConnections waits for the server to log its connections, which it
+// may do after it replies.
+func expectLoggedConnections(t *testing.T, want int) {
+	t.Helper()
+	n := 0
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if n = loggedConnections(t); n == want {
+			return
+		}
+	}
+	t.Errorf("connections that proved to hold the key should be logged, wanted %d, got %d", want, n)
+}
+
 // clientStdout runs ClientMode with os.Stdout replaced by a pipe and returns
 // what it printed along with its error.
 func clientStdout(t *testing.T, f func() error) (string, error) {
@@ -104,9 +117,7 @@ func TestClientPrintsServerResult(t *testing.T) {
 	if out != "1 ls\n" {
 		t.Errorf("client should print the server's result.\nWanted: %q\nGot   : %q", "1 ls\n", out)
 	}
-	if n := loggedConnections(t); n != 1 {
-		t.Errorf("a connection that proved to hold the key should be logged, got %d", n)
-	}
+	expectLoggedConnections(t, 1)
 }
 
 func TestUnauthenticatedConnectionsAreNotLogged(t *testing.T) {
@@ -290,4 +301,34 @@ func TestNoOutboxWithoutAnOutage(t *testing.T) {
 	if _, err := os.Stat(conf.Outbox); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a delivered command needs no outbox, got: %v", err)
 	}
+}
+
+// A query only reads, so it has no reason to wait while an import writes.
+func TestQueryDoesNotWaitForWriters(t *testing.T) {
+	setServerDB(t)
+	startServer(t)
+	conf.Operation = conf.OP_QUERY
+	conf.QParams = conf.QueryParams{Type: conf.QUERY_LASTK, Kappa: 5, User: "%", Host: "%", Command: "%%"}
+	query := func() time.Duration {
+		start := time.Now()
+		if _, err := clientStdout(t, ClientMode); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(start)
+	}
+	idle := query()
+
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT INTO rlookup VALUES ('192.0.2.1', 'writer')`); err != nil {
+		t.Fatal(err)
+	}
+	if busy := query(); busy > idle+2*time.Second {
+		t.Errorf("a query took %v while the database was being written, and %v otherwise", busy, idle)
+	}
+	_ = tx.Rollback()
+	expectLoggedConnections(t, 2)
 }
