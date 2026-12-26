@@ -145,7 +145,7 @@ func TestPromptCommandTellsWhereTheCommandRan(t *testing.T) {
 	}
 
 	const script = `
-history() { :; }
+history() { echo "$CMD"; }
 bashistdb() { echo "$CMD: ${BASHISTDB_CWD##*/}"; }
 PROMPT_COMMAND=
 . "$1"
@@ -160,5 +160,37 @@ prompt second`
 	}
 	if want := "first: top\ncd: top\nsecond: sub\n"; string(out) != want {
 		t.Errorf("each command should come with the directory where it ran.\nWanted: %q\nGot   : %q", want, out)
+	}
+}
+
+// An empty line adds nothing to the history, so there is nothing to send.
+func TestPromptCommandSendsEachCommandOnce(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("needs bash")
+	}
+	bashrc := filepath.Join(t.TempDir(), "bashrc")
+	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	const script = `
+history() { [ -z "$N" ] || printf '%s  %s\n' "$N" "$CMD"; }
+bashistdb() { cat; }
+PROMPT_COMMAND=
+. "$1"
+set -u
+prompt() { eval "$PROMPT_COMMAND"; sleep 0.1; }
+N=; prompt
+N=1 CMD='ls "*" $HOME %s'; prompt; prompt; prompt
+N=2; prompt
+N=3 CMD=$'for i in 1 2\ndo echo $i; done'; prompt; prompt`
+	out, err := exec.Command(bash, "--norc", "-c", script, "bash", bashrc).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	const want = "1  ls \"*\" $HOME %s\n2  ls \"*\" $HOME %s\n3  for i in 1 2\ndo echo $i; done\n"
+	if string(out) != want {
+		t.Errorf("each command should be sent as it is, and once.\nWanted: %q\nGot   : %q", want, out)
 	}
 }

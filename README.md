@@ -63,7 +63,9 @@ Add to your ~/.bashrc (safe to source multiple times):
 
     if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
         [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND="${PROMPT_COMMAND}"$'\n'
-        export PROMPT_COMMAND="${PROMPT_COMMAND}(history 1 | BASHISTDB_PID=\$\$ BASHISTDB_CWD=\${BASHISTDB_LASTDIR:-\$PWD} bashistdb 2>/dev/null &); BASHISTDB_LASTDIR=\$PWD"
+        export PROMPT_COMMAND="${PROMPT_COMMAND}"'BASHISTDB_CMD=$(history 1)
+    [[ $BASHISTDB_CMD == "${BASHISTDB_SENT-}" ]] || (printf "%s\n" "$BASHISTDB_CMD" | BASHISTDB_PID=$$ BASHISTDB_CWD=${BASHISTDB_LASTDIR:-$PWD} bashistdb 2>/dev/null &)
+    BASHISTDB_SENT=$BASHISTDB_CMD BASHISTDB_LASTDIR=$PWD'
     fi
 
 Add distinct timestamps to your current bash_history:
