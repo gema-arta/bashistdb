@@ -26,9 +26,7 @@ func TestExportRoundTrip(t *testing.T) {
 		{"%", "%41", "ls", "", ""},
 	}
 	for i, r := range records {
-		if err := db.AddRecord(r.user, r.host, r.command, at.Add(time.Duration(i)*time.Second), r.shellpid, r.workdir); err != nil {
-			t.Fatal(err)
-		}
+		addRecord(t, db, r.user, r.host, r.command, at.Add(time.Duration(i)*time.Second), r.shellpid, r.workdir)
 	}
 	all := conf.QueryParams{Type: conf.QUERY, User: "%", Host: "%", Command: "%%"}
 

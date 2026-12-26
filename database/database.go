@@ -216,30 +216,6 @@ CREATE VIEW IF NOT EXISTS connections AS
 	return tx.Commit()
 }
 
-// AddRecord tries to insert a new record in the database,
-// if the record already exists, it updates the count
-// Note: function isn't used anywhere, may need testing if used.
-func (d Database) AddRecord(user, host, command string, time time.Time, shellpid, workdir string) error {
-	// Try to insert row
-	_, offset := time.Zone()
-	_, err := d.insert.Exec(user, host, command, time.UTC(), shellpid, workdir, offset)
-	if err != nil {
-		// If failed due to duplicate primary key, then ignore error
-		// We expect for ease of use, the user to resubmit the whole
-		// history from time to time.
-		if driverErr, ok := err.(sqlite3.Error); ok {
-			if driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
-				conf.Log.Debug.Println("Duplicate entry. Ignoring.", user, host, command, time)
-			} else {
-				return err
-			}
-		} else { // Normally we can never reach this. Should we omit it?
-			return err
-		}
-	}
-	return nil
-}
-
 // A parseline parses history output lines of the following format:
 //
 //	LINENUM RFC3339_DATETIME COMMAND

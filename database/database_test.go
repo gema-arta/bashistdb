@@ -40,17 +40,8 @@ func TestNew(t *testing.T) {
 	}
 	defer func() { _ = testdb.Close() }()
 
-	// Test add record
 	tt := time.Date(2015, 1, 1, 1, 1, 0, 0, time.UTC)
-	err = testdb.AddRecord("user1", "host1", "htop", tt, "", "")
-	if err != nil {
-		t.Fatal("AddRecord failed: " + err.Error())
-	}
-	// Test try to add duplicate record
-	err = testdb.AddRecord("user1", "host1", "htop", tt, "", "")
-	if err != nil {
-		t.Fatal("AddRecord failed: " + err.Error())
-	}
+	addRecord(t, testdb, "user1", "host1", "htop", tt, "", "")
 
 	// Test add from buffer: default (history pipe) import:
 	// also test for duplicate records
@@ -280,6 +271,15 @@ func newTestDB(t *testing.T) (Database, func()) {
 		t.Fatal(err)
 	}
 	return db, func() { _ = db.Close() }
+}
+
+// addRecord adds an entry as it is, even one that no line of history would result in.
+func addRecord(t *testing.T, db Database, user, host, command string, at time.Time, shellpid, workdir string) {
+	t.Helper()
+	_, offset := at.Zone()
+	if _, err := db.insert.Exec(user, host, command, at.UTC(), shellpid, workdir, offset); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // History holds secrets now and then; other users have no business reading it.
