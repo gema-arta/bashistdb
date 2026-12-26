@@ -388,6 +388,26 @@ func TestUsageHidesPassphrase(t *testing.T) {
 	}
 }
 
+// Process supervisors and ssh start programs with a pipe as stdin.
+func TestServerIgnoresPipedStdin(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() {
+		os.Stdin = stdin
+		_ = r.Close()
+		_ = w.Close()
+	})
+
+	resetFlags("cmd", "-s", "-k", "pass")
+	if err := parse(); err != nil {
+		t.Errorf("the server should start with a pipe as stdin, got: %v", err)
+	}
+}
+
 type exportedVars struct {
 	Mode      int         // Mode of operation (local, server, client, etc)
 	Operation int         // function (read, restore, et)

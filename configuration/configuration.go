@@ -255,7 +255,7 @@ func setOpAndQParams() error {
 		if err != nil {
 			return err
 		}
-	case stdinSet:
+	case stdinSet && Mode != MODE_SERVER: // Supervisors and ssh give the server a pipe as stdin
 		Operation = OP_IMPORT
 	default: // Demo mode
 		Operation = OP_QUERY
