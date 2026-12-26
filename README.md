@@ -63,7 +63,7 @@ Add to your ~/.bashrc (safe to source multiple times):
 
     if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
         [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND="${PROMPT_COMMAND}"$'\n'
-        export PROMPT_COMMAND="${PROMPT_COMMAND}(history 1 | BASHISTDB_PID=\$\$ BASHISTDB_CWD=\$PWD bashistdb 2>/dev/null &)"
+        export PROMPT_COMMAND="${PROMPT_COMMAND}(history 1 | BASHISTDB_PID=\$\$ BASHISTDB_CWD=\${BASHISTDB_LASTDIR:-\$PWD} bashistdb 2>/dev/null &); BASHISTDB_LASTDIR=\$PWD"
     fi
 
 Add distinct timestamps to your current bash_history:
@@ -157,7 +157,8 @@ come from the BASHISTDB_LISTEN environment variable or the configuration file.
 
 Bashistdb tracks which shell session (by PID) and working directory each command
 was run from. This is done via environment variables set in the PROMPT_COMMAND
-(handled automatically by `bashistdb -init`).
+(handled automatically by `bashistdb -init`). `-init` leaves a `~/.bashrc` alone that has
+these lines already; to update them, remove them and run it again.
 
 You can filter queries by session or working directory:
 

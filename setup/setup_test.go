@@ -131,3 +131,34 @@ func TestApplyAfterUnterminatedLastLine(t *testing.T) {
 		t.Errorf("our lines should start on a line of their own, got: %q", data)
 	}
 }
+
+// The prompt comes after the command, which may have changed the directory.
+func TestPromptCommandTellsWhereTheCommandRan(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("needs bash")
+	}
+	dir := t.TempDir()
+	bashrc := filepath.Join(dir, "bashrc")
+	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	const script = `
+history() { :; }
+bashistdb() { echo "$CMD: ${BASHISTDB_CWD##*/}"; }
+PROMPT_COMMAND=
+. "$1"
+prompt() { CMD=$1; eval "$PROMPT_COMMAND"; sleep 0.1; }
+mkdir -p "$2/top/sub"; cd "$2/top"
+prompt first
+cd sub; prompt cd
+prompt second`
+	out, err := exec.Command(bash, "--norc", "-c", script, "bash", bashrc, dir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if want := "first: top\ncd: top\nsecond: sub\n"; string(out) != want {
+		t.Errorf("each command should come with the directory where it ran.\nWanted: %q\nGot   : %q", want, out)
+	}
+}

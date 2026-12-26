@@ -37,7 +37,7 @@ const bashrcMarker = `BASHISTDB_PID=`
 const appendLines = `export HISTTIMEFORMAT="%FT%T%z "
 if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
     [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND="${PROMPT_COMMAND}"$'\n'
-    export PROMPT_COMMAND="${PROMPT_COMMAND}(history 1 | BASHISTDB_PID=\$\$ BASHISTDB_CWD=\$PWD bashistdb 2>/dev/null &)"
+    export PROMPT_COMMAND="${PROMPT_COMMAND}(history 1 | BASHISTDB_PID=\$\$ BASHISTDB_CWD=\${BASHISTDB_LASTDIR:-\$PWD} bashistdb 2>/dev/null &); BASHISTDB_LASTDIR=\$PWD"
 fi
 `
 
