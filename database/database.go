@@ -65,15 +65,30 @@ func NewWithPath(path string) (Database, error) {
 	return New()
 }
 
+// busyTimeout is how long to wait for other processes to release the database.
+const busyTimeout = 5 * time.Second
+
 func sqliteDSN(path string) string {
 	sep := "?"
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	if path == ":memory:" {
-		return path + sep + "_busy_timeout=5000"
+	return fmt.Sprintf("%s%s_busy_timeout=%d", path, sep, busyTimeout.Milliseconds())
+}
+
+// useWAL switches the database to write-ahead logging, which the file then
+// remembers. SQLite ignores the busy timeout for the switch and fails at once
+// if another process has the database open, so the waiting happens here.
+func useWAL(db *sql.DB) error {
+	deadline := time.Now().Add(busyTimeout)
+	for {
+		_, err := db.Exec(`PRAGMA journal_mode=WAL`)
+		var driverErr sqlite3.Error
+		if !errors.As(err, &driverErr) || driverErr.Code != sqlite3.ErrBusy || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	return path + sep + "_busy_timeout=5000&_journal_mode=WAL"
 }
 
 // New returns a new Database instance. It gets the filename for the
@@ -86,6 +101,10 @@ func New() (Database, error) {
 	// shells and server handlers avoid SQLITE_BUSY errors.
 	db, err := sql.Open("sqlite3", sqliteDSN(conf.Database))
 	if err != nil {
+		return Database{}, err
+	}
+	if err := useWAL(db); err != nil {
+		_ = db.Close()
 		return Database{}, err
 	}
 	// Whether the file exists says little: it may be empty, or another
