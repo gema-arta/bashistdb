@@ -45,7 +45,7 @@ import (
 )
 
 func init() {
-	os.Setenv("BASHISTDB_TEST", "test")
+	_ = os.Setenv("BASHISTDB_TEST", "test")
 }
 
 func resetFlags(args ...string) {

@@ -521,7 +521,7 @@ func migrate(d *sql.DB) error {
 		return err
 	}
 	if version != VERSION {
-		return errors.New("Database version different than code version but couldn't fix it.")
+		return errors.New("database version different than code version and could not be migrated")
 	}
 
 	return nil

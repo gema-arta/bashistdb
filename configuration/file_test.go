@@ -21,8 +21,8 @@ func TestWriteConfFileValidJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmpPath := f.Name()
-	f.Close()
-	defer os.Remove(tmpPath)
+	_ = f.Close()
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	confFile = tmpPath
 	Database = "/tmp/test.db"
@@ -82,8 +82,8 @@ func TestReadConfFileSetsListen(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := f.Name()
-	f.Close()
-	defer os.Remove(path)
+	_ = f.Close()
+	defer func() { _ = os.Remove(path) }()
 	confFile = path
 
 	if err := os.WriteFile(path, []byte(`{"remote": "10.0.0.9", "listen": "127.0.0.1"}`), 0600); err != nil {
@@ -122,8 +122,8 @@ func TestWriteConfFileSpecialChars(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmpPath := f.Name()
-	f.Close()
-	defer os.Remove(tmpPath)
+	_ = f.Close()
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	confFile = tmpPath
 	Database = `/tmp/path with "quotes" and \backslash`

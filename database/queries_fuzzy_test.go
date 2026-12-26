@@ -9,7 +9,7 @@ import (
 )
 
 func init() {
-	os.Setenv("BASHISTDB_TEST", "test")
+	_ = os.Setenv("BASHISTDB_TEST", "test")
 }
 
 func TestFuzzyQuery(t *testing.T) {
@@ -119,7 +119,7 @@ func setupTestDB(t *testing.T) (Database, func()) {
 	if err != nil {
 		t.Fatalf("failed to create test db: %v", err)
 	}
-	return db, func() { db.Close() }
+	return db, func() { _ = db.Close() }
 }
 
 func insertTestCommands(t *testing.T, db Database, commands []string) {

@@ -36,7 +36,7 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("failed to load database: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	log = conf.Log
 

@@ -37,16 +37,16 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		l.Fatalln(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	db := f.Name()
 	conf.Database = db
-	f.Close()
-	os.Remove(db)
+	_ = f.Close()
+	_ = os.Remove(db)
 	testdb, err := New()
 	if err != nil {
 		l.Fatalln(err)
 	}
-	defer os.Remove(db)
+	defer func() { _ = os.Remove(db) }()
 
 	// Test add record
 	tt := time.Date(2015, 1, 1, 1, 1, 0, 0, time.UTC)
@@ -281,16 +281,16 @@ func newTestDB(t *testing.T) (Database, func()) {
 		t.Fatal(err)
 	}
 	dbPath := f.Name()
-	f.Close()
-	os.Remove(dbPath)
+	_ = f.Close()
+	_ = os.Remove(dbPath)
 	conf.Database = dbPath
 	db, err := New()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return db, func() {
-		db.Close()
-		os.Remove(dbPath)
+		_ = db.Close()
+		_ = os.Remove(dbPath)
 	}
 }
 
@@ -330,7 +330,7 @@ func TestNewConcurrentlyOnNewDatabase(t *testing.T) {
 		go func() {
 			db, err := New()
 			if err == nil {
-				db.Close()
+				_ = db.Close()
 			}
 			errs <- err
 		}()

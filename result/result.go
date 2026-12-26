@@ -100,7 +100,7 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 	case conf.FORMAT_JSON:
 		b, err := json.Marshal(rowJSON{row, datetime.Format(RFC3339alt), user, host, command, shellpid, workdir})
 		if err != nil {
-			_, _ = r.out.WriteString(fmt.Sprintf(`{"error": "json marshal failed: %s"}`, err.Error()))
+			_, _ = fmt.Fprintf(r.out, `{"error": "json marshal failed: %s"}`, err.Error())
 		} else {
 			_, _ = r.out.Write(b)
 		}

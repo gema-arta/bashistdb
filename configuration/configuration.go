@@ -147,35 +147,35 @@ func checkFlagCombination() error {
 	// Do not mix server, client and local modes:
 	// Server mode incompatible with client mode.
 	if Mode == MODE_SERVER && remoteSet { // User may just set his BASHISTDB_REMOTE env var
-		return errors.New("Incompatible options: server and client.")
+		return errors.New("incompatible options: server and client")
 	}
 
 	if lastkSet && topkSet {
-		return errors.New("Incompatible options: -lastk and -topk.")
+		return errors.New("incompatible options: -lastk and -topk")
 	}
 
 	if topkSet && uniqueSet {
-		return errors.New("Incompatible options: -topk and -unique.")
+		return errors.New("incompatible options: -topk and -unique")
 	}
 
 	if rowSet && (lastkSet || topkSet) {
-		return errors.New("Incompatible options: -rows and one of -lastk, -topk")
+		return errors.New("incompatible options: -rows and one of -lastk, -topk")
 	}
 
 	if usersSet && (lastkSet || topkSet || querySet || rowSet) {
-		return errors.New("Incompatible options: -users with other type of query")
+		return errors.New("incompatible options: -users with other type of query")
 	}
 
 	if (sessionSet || workdirSet) && delRowsSet {
-		return errors.New("Incompatible options: -session or -workdir with -del")
+		return errors.New("incompatible options: -session or -workdir with -del")
 	}
 
 	if rowSet && querySet {
-		return errors.New("Incompatible options: -row combined with query")
+		return errors.New("incompatible options: -row combined with query")
 	}
 
 	if delRowsSet && (lastkSet || topkSet || querySet || rowSet || usersSet) {
-		return errors.New("Incompatible options: -del combined with other type of query")
+		return errors.New("incompatible options: -del combined with other type of query")
 	}
 
 	if regexSet && (lastkSet || topkSet || rowSet || usersSet || delRowsSet) {
@@ -187,20 +187,20 @@ func checkFlagCombination() error {
 	}
 
 	if (afterContentSet || beforeContentSet || contentSet) && (lastkSet || topkSet || rowSet || usersSet || delRowsSet) {
-		return errors.New("Incompatible options: content search (-A, -B, -C) and a non standard query")
+		return errors.New("incompatible options: content search (-A, -B, -C) and a non standard query")
 	}
 
 	if fuzzySet && !querySet {
-		return errors.New("Fuzzy search (-F) requires a search term.")
+		return errors.New("fuzzy search (-F) requires a search term")
 	}
 
 	if fuzzySet && (topkSet || regexSet || rowSet || usersSet || delRowsSet || afterContentSet || beforeContentSet || contentSet) {
-		return errors.New("Incompatible options: -F (fuzzy) with -topk, -R, -row, -users, -del, -A, -B, or -C")
+		return errors.New("incompatible options: -F (fuzzy) with -topk, -R, -row, -users, -del, -A, -B, or -C")
 	}
 
 	// Check mode-operation incompatibility
 	if Mode == MODE_SERVER && QParams.Type != QUERY_DEMO {
-		return errors.New("Incompatible options: asked for server mode and other functions.\n\n")
+		return errors.New("incompatible options: asked for server mode and other functions")
 	}
 	return nil
 }
@@ -460,13 +460,13 @@ func parse() error {
 
 	// Protest about username issues.
 	if user == "" {
-		return errors.New("Couldn't read username from $USER system variable and none was provided by -user flag.")
+		return errors.New("couldn't read username from $USER system variable and none was provided by -user flag")
 	}
 	User = user // TODO: remove
 
 	// Protest about hostname issues.
 	if host == "" {
-		return errors.New("Couldn't get hostname from system and none was provided by -host flag.")
+		return errors.New("couldn't get hostname from system and none was provided by -host flag")
 	}
 	Hostname = host // TODO: remove
 
@@ -486,7 +486,7 @@ func parse() error {
 			// Anyone could read and change the stored history of a server
 			// that encrypts its traffic with an empty key.
 			if Mode == MODE_SERVER {
-				return errors.New("Server mode needs a passphrase. Set it with -key or BASHISTDB_KEY.")
+				return errors.New("server mode needs a passphrase; set it with -key or BASHISTDB_KEY")
 			}
 			Log.Info.Println("Using empty passphrase.")
 		}

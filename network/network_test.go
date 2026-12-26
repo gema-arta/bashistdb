@@ -23,7 +23,7 @@ func setServerDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	conf.Key = []byte("test-key")
 }
 
@@ -35,9 +35,9 @@ func startServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	conf.Address = l.Addr().String()
-	go serve(l)
+	go func() { _ = serve(l) }()
 }
 
 // loggedConnections returns the number of connections recorded in the database.
@@ -61,7 +61,7 @@ func clientStdout(t *testing.T, f func() error) (string, error) {
 	stdout := os.Stdout
 	os.Stdout = w
 	err = f()
-	w.Close()
+	_ = w.Close()
 	os.Stdout = stdout
 	out, _ := io.ReadAll(r)
 	return string(out), err
@@ -120,7 +120,7 @@ func TestUnauthenticatedConnectionsAreNotLogged(t *testing.T) {
 		if _, err := conn.Write([]byte("not a bashistdb message\n")); err != nil {
 			t.Fatal(err)
 		}
-		conn.Close()
+		_ = conn.Close()
 	}
 	time.Sleep(200 * time.Millisecond)
 

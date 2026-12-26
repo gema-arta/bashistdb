@@ -60,7 +60,7 @@ func (d Database) TopK(qp conf.QueryParams) ([]byte, error) {
 	if err != nil {
 		return []byte{}, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	res := result.New("")
 	for rows.Next() {
@@ -109,7 +109,7 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 	if err != nil {
 		return []byte{}, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	res := result.New(qp.Format)
 	for rows.Next() {
@@ -169,7 +169,7 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	res := result.New(qp.Format)
 	for rows.Next() {
@@ -218,7 +218,7 @@ func (d Database) RunQuery(p conf.QueryParams) ([]byte, error) {
 		return d.FuzzyQuery(p)
 	}
 
-	return []byte{}, errors.New("Unknown query type.")
+	return []byte{}, errors.New("unknown query type")
 }
 
 // Users returns unique user@host pairs from the database.
@@ -233,7 +233,7 @@ func (d Database) Users(qp conf.QueryParams) (res []byte, e error) {
 	if e != nil {
 		return result.Bytes(), e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var user string
@@ -241,7 +241,7 @@ func (d Database) Users(qp conf.QueryParams) (res []byte, e error) {
 		if err := rows.Scan(&user, &host); err != nil {
 			return result.Bytes(), fmt.Errorf("scan error in Users: %w", err)
 		}
-		result.WriteString(fmt.Sprintf("\n%s@%s", user, host))
+		fmt.Fprintf(&result, "\n%s@%s", user, host)
 	}
 	if err := rows.Err(); err != nil {
 		return result.Bytes(), fmt.Errorf("rows iteration error in Users: %w", err)
@@ -289,12 +289,12 @@ func (d Database) Demo(qp conf.QueryParams) (res []byte, e error) {
 		return result.Bytes(), err
 	}
 
-	result.WriteString(fmt.Sprintf("There are %d command lines (%d unique) in your database from %d users across %d hosts.\n\n", numLines, numUniqueLines, numUsers, numHosts))
+	fmt.Fprintf(&result, "There are %d command lines (%d unique) in your database from %d users across %d hosts.\n\n", numLines, numUniqueLines, numUsers, numHosts)
 
-	result.WriteString(fmt.Sprintf("Top-15 commands for user %s@%s:\n", qp.User, qp.Host))
+	fmt.Fprintf(&result, "Top-15 commands for user %s@%s:\n", qp.User, qp.Host)
 	result.Write(restop)
 
-	result.WriteString(fmt.Sprintf("\n\nLast 10 commands user %s@%s ran:\n", qp.User, qp.Host))
+	fmt.Fprintf(&result, "\n\nLast 10 commands user %s@%s ran:\n", qp.User, qp.Host)
 	result.Write(reslast)
 
 	return result.Bytes(), nil
@@ -373,7 +373,7 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	// Timestamps have a second resolution, so a row is placed in time by
 	// its datetime and rowid together.
@@ -422,16 +422,16 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 			var row int
 			var datetime time.Time
 			if err := beforeRows.Scan(&row, &datetime); err != nil {
-				beforeRows.Close()
+				_ = beforeRows.Close()
 				return nil, fmt.Errorf("scan error in ContentQuery stage 2 before: %w", err)
 			}
 			content = append(content, row)
 		}
 		if err := beforeRows.Err(); err != nil {
-			beforeRows.Close()
+			_ = beforeRows.Close()
 			return nil, fmt.Errorf("rows iteration error in ContentQuery stage 2 before: %w", err)
 		}
-		beforeRows.Close()
+		_ = beforeRows.Close()
 
 		// After runs only if needed.
 		if qp.AfterContent > 0 {
@@ -448,16 +448,16 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 				var row int
 				var datetime time.Time
 				if err := afterRows.Scan(&row, &datetime); err != nil {
-					afterRows.Close()
+					_ = afterRows.Close()
 					return nil, fmt.Errorf("scan error in ContentQuery stage 2 after: %w", err)
 				}
 				content = append(content, row)
 			}
 			if err := afterRows.Err(); err != nil {
-				afterRows.Close()
+				_ = afterRows.Close()
 				return nil, fmt.Errorf("rows iteration error in ContentQuery stage 2 after: %w", err)
 			}
-			afterRows.Close()
+			_ = afterRows.Close()
 		}
 		hitsContent = append(hitsContent, content)
 	}
@@ -504,16 +504,16 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 			var t time.Time
 			var row int
 			if err := stage4Rows.Scan(&row, &user, &host, &command, &t, &shellpid, &workdir); err != nil {
-				stage4Rows.Close()
+				_ = stage4Rows.Close()
 				return nil, fmt.Errorf("scan error in ContentQuery stage 4: %w", err)
 			}
 			res.AddRow(row, user, host, command, shellpid, workdir, t)
 		}
 		if err := stage4Rows.Err(); err != nil {
-			stage4Rows.Close()
+			_ = stage4Rows.Close()
 			return nil, fmt.Errorf("rows iteration error in ContentQuery stage 4: %w", err)
 		}
-		stage4Rows.Close()
+		_ = stage4Rows.Close()
 
 		out.Write(res.Formatted())
 		if i < len(hitsContent)-1 {
@@ -536,7 +536,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	type histRow struct {
 		row                               int

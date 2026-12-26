@@ -134,7 +134,7 @@ func init() {
 
 // PrintHelp prints the help text.
 func PrintHelp(w io.Writer) {
-	fmt.Fprintln(w, ""+`Usage of bashistdb.
+	_, _ = fmt.Fprintln(w, ""+`Usage of bashistdb.
 Query or run in server mode:
   bashistdb [OPTIONS] [QUERY]
 Import history:

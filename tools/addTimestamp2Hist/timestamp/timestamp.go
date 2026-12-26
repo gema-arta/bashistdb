@@ -33,16 +33,16 @@ func Convert(history []byte, months int) []byte {
 	for i := 0; i < len(lines); i++ {
 		if hasTimestamp.MatchString(lines[i]) { // Timestamped, just copy
 			if i+1 < len(lines) {
-				out.WriteString(fmt.Sprintf("%s\n%s\n", lines[i], lines[i+1]))
+				fmt.Fprintf(&out, "%s\n%s\n", lines[i], lines[i+1])
 				i++
 			} else {
-				out.WriteString(fmt.Sprintf("%s\n", lines[i]))
+				fmt.Fprintf(&out, "%s\n", lines[i])
 			}
 			continue
 		}
 		if lines[i] != "" { // Line not timestamped and not empty?
-			out.WriteString(fmt.Sprintf("#%d\n", since.Unix()+int64(i)*int64(space.Seconds())))
-			out.WriteString(fmt.Sprintf("%s\n", lines[i]))
+			fmt.Fprintf(&out, "#%d\n", since.Unix()+int64(i)*int64(space.Seconds()))
+			fmt.Fprintf(&out, "%s\n", lines[i])
 		}
 	}
 	return out.Bytes()

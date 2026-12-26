@@ -65,7 +65,7 @@ func Apply(write bool) error {
 		if err != nil {
 			return fmt.Errorf("could not open bashrc: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		if _, err = f.WriteString(appendLines); err != nil {
 			return fmt.Errorf("could not write bashrc: %w", err)

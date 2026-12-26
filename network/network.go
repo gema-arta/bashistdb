@@ -74,7 +74,7 @@ func ServerMode() error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	s, err := net.Listen("tcp", conf.Address)
 	if err != nil {
@@ -126,7 +126,7 @@ func ClientMode() error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	var msg Message
 
@@ -185,7 +185,7 @@ func ClientMode() error {
 
 // handleConn is the server code that handles clients (reads message type and performs relevant operation)
 func handleConn(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	// Deadline for reading the client message.
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
