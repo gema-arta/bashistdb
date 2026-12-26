@@ -35,6 +35,34 @@ import (
 	"github.com/andmarios/bashistdb/result"
 )
 
+// historyColumns are the columns scanEntry expects.
+const historyColumns = "rowid, user, host, command, datetime, shellpid, workdir, utcoffset"
+
+// An entry is a row of the history table.
+type entry struct {
+	row                                    int
+	user, host, command, shellpid, workdir string
+	t                                      time.Time // In the time zone the command ran.
+}
+
+// scanEntry reads the current row of a query for historyColumns.
+func scanEntry(rows *sql.Rows) (entry, error) {
+	var e entry
+	var offset int
+	if err := rows.Scan(&e.row, &e.user, &e.host, &e.command, &e.t, &e.shellpid, &e.workdir, &offset); err != nil {
+		return entry{}, err
+	}
+	if offset != 0 {
+		e.t = e.t.In(time.FixedZone("", offset))
+	}
+	return e, nil
+}
+
+// addTo adds the entry to a result.
+func (e entry) addTo(res *result.Result) {
+	res.AddRow(e.row, e.user, e.host, e.command, e.shellpid, e.workdir, e.t)
+}
+
 // sessionWorkdirFilter returns SQL clause fragments and args for session/workdir filtering.
 func sessionWorkdirFilter(qp conf.QueryParams) (clause string, args []interface{}) {
 	if qp.Session != "" {
@@ -89,8 +117,8 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 	case true:
 		// SQLite takes bare columns from the row holding MAX(), so each
 		// command is represented by its most recent execution.
-		rows, err = d.Query(`SELECT * FROM
-                                      (SELECT rowid, * FROM history
+		rows, err = d.Query(`SELECT `+historyColumns+` FROM
+                                      (SELECT `+historyColumns+` FROM history
                                          WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
                                          GROUP BY command HAVING datetime = MAX(datetime)
                                          ORDER BY datetime DESC, rowid DESC LIMIT ?)
@@ -99,8 +127,8 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 	default:
 		// Timestamps have a second resolution; rowid keeps commands run
 		// within a second in execution order.
-		rows, err = d.Query(`SELECT * FROM
-                                      (SELECT rowid, * FROM history
+		rows, err = d.Query(`SELECT `+historyColumns+` FROM
+                                      (SELECT `+historyColumns+` FROM history
                                          WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
                                          ORDER BY datetime DESC, rowid DESC LIMIT ?)
                                    ORDER BY datetime ASC, rowid ASC`,
@@ -113,13 +141,11 @@ func (d Database) LastK(qp conf.QueryParams) ([]byte, error) {
 
 	res := result.New(qp.Format)
 	for rows.Next() {
-		var user, host, command, shellpid, workdir string
-		var t time.Time
-		var row int
-		if err := rows.Scan(&row, &user, &host, &command, &t, &shellpid, &workdir); err != nil {
+		e, err := scanEntry(rows)
+		if err != nil {
 			return []byte{}, fmt.Errorf("scan error in LastK: %w", err)
 		}
-		res.AddRow(row, user, host, command, shellpid, workdir, t)
+		e.addTo(res)
 	}
 	if err := rows.Err(); err != nil {
 		return []byte{}, fmt.Errorf("rows iteration error in LastK: %w", err)
@@ -157,12 +183,12 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 	switch qp.Unique {
 	case true:
 		// Each command by its most recent execution (SQLite's MAX() rule, see LastK).
-		rows, err = d.Query(`SELECT rowid, * FROM history
+		rows, err = d.Query(`SELECT `+historyColumns+` FROM history
                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
                                         GROUP BY command HAVING datetime = MAX(datetime) ORDER BY datetime ASC, rowid ASC`,
 			args...)
 	default:
-		rows, err = d.Query(`SELECT rowid, * FROM history
+		rows, err = d.Query(`SELECT `+historyColumns+` FROM history
                                          WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
                                          ORDER BY datetime ASC, rowid ASC`,
 			args...)
@@ -174,19 +200,17 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 
 	res := result.New(qp.Format)
 	for rows.Next() {
-		var user, host, command, shellpid, workdir string
-		var t time.Time
-		var row int
-		if err := rows.Scan(&row, &user, &host, &command, &t, &shellpid, &workdir); err != nil {
+		e, err := scanEntry(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan error in DefaultQuery: %w", err)
 		}
 		switch qp.Regex {
 		case true:
-			if regex.MatchString(command) {
-				res.AddRow(row, user, host, command, shellpid, workdir, t)
+			if regex.MatchString(e.command) {
+				e.addTo(res)
 			}
 		default:
-			res.AddRow(row, user, host, command, shellpid, workdir, t)
+			e.addTo(res)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -492,7 +516,7 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 			placeholders[j] = "?"
 			queryArgs[j] = v
 		}
-		stage4Rows, err := d.Query(`SELECT rowid, * FROM history
+		stage4Rows, err := d.Query(`SELECT `+historyColumns+` FROM history
                                   WHERE rowid IN (`+strings.Join(placeholders, ",")+`)
                                   ORDER BY datetime ASC, rowid ASC`, queryArgs...)
 		if err != nil {
@@ -501,14 +525,12 @@ func (d Database) ContentQuery(qp conf.QueryParams) ([]byte, error) {
 
 		res := result.New(qp.Format)
 		for stage4Rows.Next() {
-			var user, host, command, shellpid, workdir string
-			var t time.Time
-			var row int
-			if err := stage4Rows.Scan(&row, &user, &host, &command, &t, &shellpid, &workdir); err != nil {
+			e, err := scanEntry(stage4Rows)
+			if err != nil {
 				_ = stage4Rows.Close()
 				return nil, fmt.Errorf("scan error in ContentQuery stage 4: %w", err)
 			}
-			res.AddRow(row, user, host, command, shellpid, workdir, t)
+			e.addTo(res)
 		}
 		if err := stage4Rows.Err(); err != nil {
 			_ = stage4Rows.Close()
@@ -531,7 +553,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 	filterClause, filterArgs := sessionWorkdirFilter(qp)
 	args := append([]interface{}{qp.User, qp.Host}, filterArgs...)
 
-	rows, err := d.Query(`SELECT rowid, * FROM history
+	rows, err := d.Query(`SELECT `+historyColumns+` FROM history
 		WHERE user LIKE ? AND host LIKE ?`+filterClause+`
 		ORDER BY datetime DESC, rowid DESC`, args...)
 	if err != nil {
@@ -539,29 +561,23 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 	}
 	defer func() { _ = rows.Close() }()
 
-	type histRow struct {
-		row                               int
-		user, host, command, pid, workdir string
-		t                                 time.Time
-	}
-
 	// Rows arrive most recent first, so the first occurrence of a command
 	// is its latest execution.
 	var commands []string
-	var allRows []histRow
+	var entries []entry
 	seen := make(map[string]bool)
 
 	for rows.Next() {
-		var r histRow
-		if err := rows.Scan(&r.row, &r.user, &r.host, &r.command, &r.t, &r.pid, &r.workdir); err != nil {
+		e, err := scanEntry(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan error in FuzzyQuery: %w", err)
 		}
-		if seen[r.command] {
+		if seen[e.command] {
 			continue
 		}
-		seen[r.command] = true
-		commands = append(commands, r.command)
-		allRows = append(allRows, r)
+		seen[e.command] = true
+		commands = append(commands, e.command)
+		entries = append(entries, e)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows iteration error in FuzzyQuery: %w", err)
@@ -579,8 +595,7 @@ func (d Database) FuzzyQuery(qp conf.QueryParams) ([]byte, error) {
 
 	res := result.New(qp.Format)
 	for _, m := range matches {
-		r := allRows[m.Index]
-		res.AddRow(r.row, r.user, r.host, r.command, r.pid, r.workdir, r.t)
+		entries[m.Index].addTo(res)
 	}
 	return res.Formatted(), nil
 }

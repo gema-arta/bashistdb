@@ -74,6 +74,13 @@ Add distinct timestamps to your current bash_history:
 This will create timestamps for your current commands that span equally accross
 the 24 last months.
 
+### Upgrading ###
+
+A new version may need to change the database. It does so the first time it opens
+it, after which older versions refuse to open that database. If you run a server,
+stop it before you upgrade. Databases created before version 3 of the schema may be
+readable by other users of the machine; `chmod 600 ~/.bashistdb.sqlite3` fixes that.
+
 ### Local mode ###
 
 In local mode your history is stored on your computer.

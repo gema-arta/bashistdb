@@ -45,7 +45,7 @@ const RFC3339alt = "2006-01-02T15:04:05-0700"
 // VERSION is the database's schema supported version.
 // If your database is older it will be automatically migrated.
 // If it is newer you have to update your bashistdb copy.
-const VERSION = "2.2"
+const VERSION = "3"
 
 // A Database holds a bashistdb database.
 type Database struct {
@@ -148,7 +148,7 @@ func New() (Database, error) {
 		return Database{}, err
 	}
 	// Prepare various statements that may be used frequently.
-	insert, err := db.Prepare("INSERT INTO history(user, host, command, datetime, shellpid, workdir) VALUES(?, ?, ?, ?, ?, ?)")
+	insert, err := db.Prepare("INSERT INTO history(user, host, command, datetime, shellpid, workdir, utcoffset) VALUES(?, ?, ?, ?, ?, ?, ?)")
 	if err != nil {
 		_ = db.Close()
 		return Database{}, err
@@ -156,9 +156,12 @@ func New() (Database, error) {
 	return Database{db, statements{insert}}, nil
 }
 
-// initDB creates the schema of a new database. Several processes may do it
-// at once for the same file, so every statement is safe to repeat and all of
-// them take effect together.
+// initDB creates the schema of a new database. SQLite compares datetimes as
+// text, thus history.datetime is always in UTC; utcoffset holds the seconds east
+// of UTC that were in effect where the command ran.
+//
+// Several processes may do it at once for the same file, so every statement is
+// safe to repeat and all of them take effect together.
 func initDB(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -168,13 +171,14 @@ func initDB(db *sql.DB) error {
 
 	stmt := `
 CREATE TABLE IF NOT EXISTS history (
-    user     TEXT,
-    host     TEXT,
-    command  TEXT,
-    datetime DATETIME,
-    shellpid TEXT DEFAULT '',
-    workdir  TEXT DEFAULT '',
-    PRIMARY KEY (user, command, datetime)
+    user      TEXT,
+    host      TEXT,
+    command   TEXT,
+    datetime  DATETIME,
+    shellpid  TEXT DEFAULT '',
+    workdir   TEXT DEFAULT '',
+    utcoffset INTEGER DEFAULT 0,
+    PRIMARY KEY (user, host, command, datetime)
 );
 CREATE INDEX IF NOT EXISTS HistoryDatetimeIdx ON history(datetime);
 
@@ -213,7 +217,8 @@ CREATE VIEW IF NOT EXISTS connections AS
 // Note: function isn't used anywhere, may need testing if used.
 func (d Database) AddRecord(user, host, command string, time time.Time, shellpid, workdir string) error {
 	// Try to insert row
-	_, err := d.insert.Exec(user, host, command, time, shellpid, workdir)
+	_, offset := time.Zone()
+	_, err := d.insert.Exec(user, host, command, time.UTC(), shellpid, workdir, offset)
 	if err != nil {
 		// If failed due to duplicate primary key, then ignore error
 		// We expect for ease of use, the user to resubmit the whole
@@ -289,7 +294,8 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	blanks := 0
 
 	store := func() error {
-		_, err := stmt.Exec(lineUser, lineHost, lineCommand, lineTime, linePid, lineCwd)
+		_, offset := lineTime.Zone()
+		_, err := stmt.Exec(lineUser, lineHost, lineCommand, lineTime.UTC(), linePid, lineCwd, offset)
 		// A duplicate is in the database already. We expect for ease of use,
 		// the user to resubmit the whole history from time to time.
 		if driverErr, ok := err.(sqlite3.Error); ok && driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
@@ -468,95 +474,107 @@ func (d Database) LogConn(remote net.Addr) error {
 	return nil
 }
 
-// migrate is a unexported function that handles database migrations.
-// It is safe to run on databases that already are on latest version.
-func migrate(d *sql.DB) error {
-	var version string
-	err := d.QueryRow(`SELECT value FROM admin WHERE key LIKE "version"`).Scan(&version)
+// migrations lead a database to the current schema, one version at a time.
+var migrations = []struct{ from, to, stmt string }{
+	{"1", "2", `
+CREATE TABLE connlog_new (
+    datetime TEXT PRIMARY KEY,
+    remote   TEXT
+);
+INSERT INTO connlog_new SELECT datetime, remote FROM connlog;
+DROP TABLE connlog;
+ALTER TABLE connlog_new RENAME TO connlog;
+CREATE TABLE rlookup (
+    ip      TEXT PRIMARY KEY,
+    reverse TEXT
+);
+CREATE VIEW connections AS
+    SELECT datetime, remote, reverse
+    FROM connlog AS c
+        LEFT JOIN rlookup AS r
+        ON c.remote=r.ip;`},
+	{"2", "2.1", `CREATE INDEX HistoryDatetimeIdx ON history(datetime);`},
+	{"2.1", "2.2", `
+ALTER TABLE history ADD COLUMN shellpid TEXT DEFAULT '';
+ALTER TABLE history ADD COLUMN workdir TEXT DEFAULT '';`},
+	// Datetimes used to be in the time zone of the command. Records of the same
+	// instant in different time zones are the same execution imported twice; the
+	// first one stays, as it is the one that may have a shell pid and a workdir.
+	{"2.2", "3", `
+CREATE TABLE history_new (
+    user      TEXT,
+    host      TEXT,
+    command   TEXT,
+    datetime  DATETIME,
+    shellpid  TEXT DEFAULT '',
+    workdir   TEXT DEFAULT '',
+    utcoffset INTEGER DEFAULT 0,
+    PRIMARY KEY (user, host, command, datetime)
+);
+INSERT OR IGNORE INTO history_new(rowid, user, host, command, datetime, shellpid, workdir, utcoffset)
+    SELECT rowid, user, host, command,
+        coalesce(datetime(datetime) || '+00:00', datetime),
+        shellpid, workdir,
+        coalesce(strftime('%s', substr(datetime, 1, 19)) - strftime('%s', datetime), 0)
+    FROM history ORDER BY rowid;
+DROP TABLE history;
+ALTER TABLE history_new RENAME TO history;
+CREATE INDEX HistoryDatetimeIdx ON history(datetime);`},
+}
+
+// migrate brings a database to the current schema version. It is safe to run
+// on databases that already are on the latest version.
+func migrate(db *sql.DB) error {
+	version, err := schemaVersion(db)
 	if err != nil {
 		return err
 	}
-
-	switch version {
-	case "1":
-		tx, err := d.Begin()
-		if err != nil {
+	for _, m := range migrations {
+		if version != m.from {
+			continue
+		}
+		if err := upgrade(db, m.from, m.to, m.stmt); err != nil {
+			return fmt.Errorf("could not upgrade database to version %s: %w", m.to, err)
+		}
+		if version, err = schemaVersion(db); err != nil {
 			return err
 		}
-		stmt := `CREATE TABLE connlog_new(
-                             datetime TEXT PRIMARY KEY,
-                             remote   TEXT);
-                         INSERT INTO connlog_new
-                            SELECT datetime, remote FROM connlog;
-                         DROP TABLE connlog;
-                         ALTER TABLE connlog_new RENAME TO 'connlog';
-                         CREATE TABLE rlookup (
-                             ip      TEXT PRIMARY KEY,
-                             reverse TEXT
-                         );
-                         CREATE VIEW connections AS
-                             SELECT datetime, remote, reverse
-                                FROM connlog AS c
-                                LEFT JOIN rlookup AS r
-                                ON c.remote = r.ip;`
-		if _, err = tx.Exec(stmt); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`UPDATE admin SET value=? WHERE key LIKE 'version'`, "2"); err != nil {
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		conf.Log.Info.Println("Database upgraded to version 2.")
-		fallthrough
-	case "2":
-		tx, err := d.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`CREATE INDEX HistoryDatetimeIdx ON history(datetime)`); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`UPDATE admin SET value=? WHERE key LIKE 'version'`, "2.1"); err != nil {
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		conf.Log.Info.Println("Database upgraded to version 2.1.")
-		fallthrough
-	case "2.1":
-		tx, err := d.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`ALTER TABLE history ADD COLUMN shellpid TEXT DEFAULT ''`); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`ALTER TABLE history ADD COLUMN workdir TEXT DEFAULT ''`); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`UPDATE admin SET value=? WHERE key LIKE 'version'`, "2.2"); err != nil {
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		conf.Log.Info.Println("Database upgraded to version 2.2.")
-		fallthrough
-	case "2.2":
-		conf.Log.Debug.Println("Database on latest version.")
-	}
-
-	// Re-read version after migration since the local variable is stale.
-	err = d.QueryRow(`SELECT value FROM admin WHERE key LIKE "version"`).Scan(&version)
-	if err != nil {
-		return err
 	}
 	if version != VERSION {
 		return errors.New("database version different than code version and could not be migrated")
 	}
+	conf.Log.Debug.Println("Database on latest version.")
+	return nil
+}
 
+func schemaVersion(db *sql.DB) (version string, err error) {
+	err = db.QueryRow(`SELECT value FROM admin WHERE key='version'`).Scan(&version)
+	return version, err
+}
+
+// upgrade performs a migration in a single transaction. Several processes may
+// attempt it at once: updating the version comes first, so that one of them
+// gets to do it while the rest wait and then find nothing to update.
+func upgrade(db *sql.DB, from, to, stmt string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.Exec(`UPDATE admin SET value=? WHERE key='version' AND value=?`, to, from)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, err := tx.Exec(stmt); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	conf.Log.Info.Printf("Database upgraded to version %s.\n", to)
 	return nil
 }
