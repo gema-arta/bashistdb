@@ -1,16 +1,11 @@
 package database
 
 import (
-	"os"
 	"strings"
 	"testing"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 )
-
-func init() {
-	_ = os.Setenv("BASHISTDB_TEST", "test")
-}
 
 func TestFuzzyQuery(t *testing.T) {
 	db, cleanup := setupTestDB(t)

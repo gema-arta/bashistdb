@@ -35,7 +35,6 @@ import (
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
-	"github.com/andmarios/bashistdb/llog"
 	"github.com/mattn/go-sqlite3"
 )
 
@@ -55,12 +54,6 @@ type Database struct {
 
 type statements struct {
 	insert *sql.Stmt
-}
-
-var log *llog.Logger
-
-func init() {
-	log = conf.Log
 }
 
 // NewWithPath creates a new Database using the given path instead of conf.Database.
@@ -103,10 +96,10 @@ func New() (Database, error) {
 		return Database{}, err
 	}
 	if objects == 0 {
-		log.Info.Println("New database. Creating tables.")
+		conf.Log.Info.Println("New database. Creating tables.")
 		err = initDB(db)
 	} else {
-		log.Info.Println("Database file found.")
+		conf.Log.Info.Println("Database file found.")
 		err = migrate(db)
 	}
 	if err != nil {
@@ -186,7 +179,7 @@ func (d Database) AddRecord(user, host, command string, time time.Time, shellpid
 		// history from time to time.
 		if driverErr, ok := err.(sqlite3.Error); ok {
 			if driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
-				log.Debug.Println("Duplicate entry. Ignoring.", user, host, command, time)
+				conf.Log.Debug.Println("Duplicate entry. Ignoring.", user, host, command, time)
 			} else {
 				return err
 			}
@@ -259,7 +252,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 		// A duplicate is in the database already. We expect for ease of use,
 		// the user to resubmit the whole history from time to time.
 		if driverErr, ok := err.(sqlite3.Error); ok && driverErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
-			log.Debug.Println("Duplicate entry. Ignoring.", lineUser, lineHost, lineCommand, lineTime)
+			conf.Log.Debug.Println("Duplicate entry. Ignoring.", lineUser, lineHost, lineCommand, lineTime)
 			failed++
 			return nil
 		}
@@ -318,14 +311,14 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 				}
 				cwd, err := url.PathUnescape(args[4])
 				if err != nil {
-					log.Info.Printf("Warning: could not unescape workdir %q, using raw value: %v", args[4], err)
+					conf.Log.Info.Printf("Warning: could not unescape workdir %q, using raw value: %v", args[4], err)
 					cwd = args[4]
 				}
 				if err := flush(); err != nil {
 					return abort(err)
 				}
 				total++
-				once.Do(func() { log.Info.Println("Bashistdb extended export format detected.") })
+				once.Do(func() { conf.Log.Info.Println("Bashistdb extended export format detected.") })
 				lineUser, lineHost, lineCommand, linePid, lineCwd, lineTime = args[1], args[2], strings.TrimSuffix(args[6], "\n"), args[3], cwd, t
 			} else {
 				// Try old export format (4 fields):
@@ -340,7 +333,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 						return abort(err)
 					}
 					total++
-					once.Do(func() { log.Info.Println("Bashistdb export format detected.") })
+					once.Do(func() { conf.Log.Info.Println("Bashistdb export format detected.") })
 					lineUser, lineHost, lineCommand, linePid, lineCwd, lineTime = args[1], args[2], strings.TrimSuffix(args[4], "\n"), "", "", t
 				} else if collecting {
 					// A line of the command being collected. An empty line only
@@ -353,7 +346,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 					}
 					continue
 				} else {
-					log.Info.Println("Couldn't decode line, unknown format. Skipping:", historyLine)
+					conf.Log.Info.Println("Couldn't decode line, unknown format. Skipping:", historyLine)
 					total++
 					failed++
 					continue
@@ -422,11 +415,11 @@ func (d Database) LogConn(remote net.Addr) error {
                                                            VALUES(? ,?)`,
 						ip, strings.Join(addr, ","))
 					if lookupErr != nil {
-						log.Info.Println(lookupErr)
+						conf.Log.Info.Println(lookupErr)
 					}
 				}
 			} else if lookupErr != nil {
-				log.Info.Println(lookupErr)
+				conf.Log.Info.Println(lookupErr)
 			}
 		}()
 	default:
@@ -474,7 +467,7 @@ func migrate(d *sql.DB) error {
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		log.Info.Println("Database upgraded to version 2.")
+		conf.Log.Info.Println("Database upgraded to version 2.")
 		fallthrough
 	case "2":
 		tx, err := d.Begin()
@@ -490,7 +483,7 @@ func migrate(d *sql.DB) error {
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		log.Info.Println("Database upgraded to version 2.1.")
+		conf.Log.Info.Println("Database upgraded to version 2.1.")
 		fallthrough
 	case "2.1":
 		tx, err := d.Begin()
@@ -509,10 +502,10 @@ func migrate(d *sql.DB) error {
 		if err = tx.Commit(); err != nil {
 			return err
 		}
-		log.Info.Println("Database upgraded to version 2.2.")
+		conf.Log.Info.Println("Database upgraded to version 2.2.")
 		fallthrough
 	case "2.2":
-		log.Debug.Println("Database on latest version.")
+		conf.Log.Debug.Println("Database on latest version.")
 	}
 
 	// Re-read version after migration since the local variable is stale.

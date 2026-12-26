@@ -30,7 +30,6 @@ import (
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/database"
-	"github.com/andmarios/bashistdb/llog"
 	"github.com/andmarios/bashistdb/version"
 )
 
@@ -58,17 +57,13 @@ type Message struct {
 	Error bool
 }
 
-var log *llog.Logger
 var db database.Database
-
-func init() {
-	if conf.Log != nil {
-		log = conf.Log
-	}
-}
 
 // ServerMode is the server process of bashistdb.
 func ServerMode() error {
+	if lowmem {
+		conf.Log.Debug.Println("Lowmem build.")
+	}
 	var err error
 	db, err = database.New()
 	if err != nil {
@@ -80,7 +75,7 @@ func ServerMode() error {
 	if err != nil {
 		return err
 	}
-	log.Info.Println("bashistdb", version.Version, "listening on:", conf.Address)
+	conf.Log.Info.Println("bashistdb", version.Version, "listening on:", conf.Address)
 	return serve(s)
 }
 
@@ -101,19 +96,19 @@ func serve(s net.Listener) error {
 			}
 			// A burst of failures, e.g. out of file descriptors, would
 			// otherwise spin and flood the log.
-			log.Info.Println("ERROR:", err.Error())
+			conf.Log.Info.Println("ERROR:", err.Error())
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
 		select {
 		case sem <- struct{}{}:
-			log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
+			conf.Log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
 			go func() {
 				defer func() { <-sem }()
 				handleConn(conn)
 			}()
 		default:
-			log.Info.Printf("Rejecting connection from %s: too many concurrent connections.\n", conn.RemoteAddr())
+			conf.Log.Info.Printf("Rejecting connection from %s: too many concurrent connections.\n", conn.RemoteAddr())
 			_ = conn.Close()
 		}
 	}
@@ -121,7 +116,10 @@ func serve(s net.Listener) error {
 
 // ClientMode is the client process fo bashistdb.
 func ClientMode() error {
-	log.Debug.Println("Connecting to: ", conf.Address)
+	if lowmem {
+		conf.Log.Debug.Println("Lowmem build.")
+	}
+	conf.Log.Debug.Println("Connecting to: ", conf.Address)
 	conn, err := net.Dial("tcp", conf.Address)
 	if err != nil {
 		return err
@@ -142,7 +140,7 @@ func ClientMode() error {
 			Hostname: conf.Hostname, ShellPID: os.Getenv("BASHISTDB_PID"),
 			Workdir: os.Getenv("BASHISTDB_CWD")}
 
-		log.Info.Println("Sent history.")
+		conf.Log.Info.Println("Sent history.")
 	case conf.OP_QUERY:
 		msg = Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams}
 	default:
@@ -155,7 +153,7 @@ func ClientMode() error {
 	if err := encryptDispatch(conn, msg); err != nil {
 		return err
 	}
-	log.Info.Println("Sent request.")
+	conf.Log.Info.Println("Sent request.")
 
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
 	reply, err := receiveDecrypt(conn)
@@ -167,7 +165,7 @@ func ClientMode() error {
 	}
 
 	if reply.Version != version.Version {
-		log.Info.Println("Server runs different bashistdb version from client:", reply.Version)
+		conf.Log.Info.Println("Server runs different bashistdb version from client:", reply.Version)
 	}
 
 	if reply.Error {
@@ -178,7 +176,7 @@ func ClientMode() error {
 	case RESULT:
 		fmt.Println(string(reply.Payload))
 	case LOGINFO:
-		log.Info.Println("Received:", string(reply.Payload))
+		conf.Log.Info.Println("Received:", string(reply.Payload))
 	}
 	return nil
 }
@@ -192,7 +190,7 @@ func handleConn(conn net.Conn) {
 
 	msg, err := receiveDecrypt(conn)
 	if err != nil {
-		log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
+		conf.Log.Info.Println(err, "["+conn.RemoteAddr().String()+"]")
 		return
 	}
 
@@ -203,11 +201,11 @@ func handleConn(conn net.Conn) {
 	// a database write and a reverse lookup, which strangers should not be
 	// able to trigger.
 	if err := db.LogConn(conn.RemoteAddr()); err != nil {
-		log.Info.Println("ERROR:", err.Error())
+		conf.Log.Info.Println("ERROR:", err.Error())
 	}
 
 	if msg.Version != version.Version {
-		log.Info.Println("Client runs different bashistdb version from server:", msg.Version)
+		conf.Log.Info.Println("Client runs different bashistdb version from server:", msg.Version)
 	}
 
 	// An error is reported as such, so that clients fail instead of printing it as a result.
@@ -218,19 +216,19 @@ func handleConn(conn net.Conn) {
 		r := bufio.NewReader(bytes.NewReader(msg.Payload))
 		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir)
 		if err != nil {
-			log.Info.Println("ERROR:", err.Error())
+			conf.Log.Info.Println("ERROR:", err.Error())
 			result, failed = []byte(err.Error()), true
 		} else {
-			log.Info.Println("Client sent history: ", res)
+			conf.Log.Info.Println("Client sent history: ", res)
 			result = []byte(res)
 		}
 	case QUERY:
 		result, err = db.RunQuery(msg.QParams)
 		if err != nil {
-			log.Info.Println("ERROR:", err.Error())
+			conf.Log.Info.Println("ERROR:", err.Error())
 			result, failed = []byte(err.Error()), true
 		}
-		log.Info.Printf("Client sent %s query for '%s' as '%s'@'%s', '%s' format.\n",
+		conf.Log.Info.Printf("Client sent %s query for '%s' as '%s'@'%s', '%s' format.\n",
 			msg.Type, msg.QParams.Command, msg.QParams.User, msg.QParams.Host, msg.QParams.Format)
 	}
 
@@ -243,6 +241,6 @@ func handleConn(conn net.Conn) {
 	}
 	reply.Error = failed
 	if err := encryptDispatch(conn, reply); err != nil {
-		log.Println(err)
+		conf.Log.Println(err)
 	}
 }

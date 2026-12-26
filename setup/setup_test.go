@@ -14,7 +14,6 @@ func TestApplyIdempotent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	conf.Log = llog.New(llog.SILENT)
-	log = conf.Log
 
 	bashrc := filepath.Join(home, ".bashrc")
 	if err := os.WriteFile(bashrc, []byte("# existing config\n"), 0600); err != nil {

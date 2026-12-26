@@ -27,7 +27,6 @@ import (
 	"strings"
 
 	conf "github.com/andmarios/bashistdb/configuration"
-	"github.com/andmarios/bashistdb/llog"
 	"github.com/andmarios/bashistdb/tools/addTimestamp2Hist/timestamp"
 )
 
@@ -39,12 +38,6 @@ if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
     export PROMPT_COMMAND="${PROMPT_COMMAND} (history 1 | BASHISTDB_PID=\$\$ BASHISTDB_CWD=\$PWD bashistdb 2>/dev/null &)"
 fi
 `
-
-var log *llog.Logger
-
-func init() {
-	log = conf.Log
-}
 
 // Apply configures your system to use bashistdb:
 //  1. It appends to your ~/.bashrc two lines to make your history timestamped
@@ -59,7 +52,7 @@ func Apply(write bool) error {
 		return fmt.Errorf("could not read bashrc: %w", err)
 	}
 	if strings.Contains(string(existing), bashrcMarker) {
-		log.Info.Println(bashrc + " already contains bashistdb configuration.")
+		conf.Log.Info.Println(bashrc + " already contains bashistdb configuration.")
 	} else {
 		f, err := os.OpenFile(bashrc, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
@@ -70,7 +63,7 @@ func Apply(write bool) error {
 		if _, err = f.WriteString(appendLines); err != nil {
 			return fmt.Errorf("could not write bashrc: %w", err)
 		}
-		log.Println("Updated " + bashrc + ", appended: \n" + appendLines)
+		conf.Log.Println("Updated " + bashrc + ", appended: \n" + appendLines)
 	}
 
 	// Convert bash_history
@@ -87,7 +80,7 @@ func Apply(write bool) error {
 		if err != nil {
 			return fmt.Errorf("could not write bash_history: %w", err)
 		}
-		log.Println("Updated " + bashHistory)
+		conf.Log.Println("Updated " + bashHistory)
 	}
 
 	return nil

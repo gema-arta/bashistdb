@@ -20,24 +20,25 @@ package configuration
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/andmarios/bashistdb/llog"
 )
 
 // Exported fields are global settings.
 var (
-	Mode      int          // Mode of operation (local, server, client, etc)
-	Operation int          // function (read, restore, et)
-	Log       *llog.Logger // Log is the mail logger to log to
-	Address   string       // Address is the remote server's address for client mode or server's address for server mode
-	Database  string       // Database is the filename of the sqlite database
-	Key       []byte       // Key it the user passphrase to generate keys for net comms
-	User      string       // User is the username detected or explicitly set
-	Error     error        // Will contain an error message if configuration setup failed
-	Hostname  string       // Hostname is the hostname detected or explicitly set
-	QParams   QueryParams  // Parameters to query
+	Mode      int         // Mode of operation (local, server, client, etc)
+	Operation int         // function (read, restore, et)
+	Address   string      // Address is the remote server's address for client mode or server's address for server mode
+	Database  string      // Database is the filename of the sqlite database
+	Key       []byte      // Key it the user passphrase to generate keys for net comms
+	User      string      // User is the username detected or explicitly set
+	Error     error       // Will contain an error message if configuration setup failed
+	Hostname  string      // Hostname is the hostname detected or explicitly set
+	QParams   QueryParams // Parameters to query
 )
+
+// Log is the main logger to log to. It is silent until Parse sets it up.
+var Log = llog.New(llog.SILENT)
 
 // Output Formats
 const (
@@ -118,14 +119,10 @@ const (
 	DELETE        = "delete"  // Delete rows given their rowid
 )
 
-// We do this in order to be able to test the parse code (we can't test init).
-// In test mode (BASHISTDB_TEST set), skip init parsing to avoid Go test flag conflicts.
-// Tests call resetFlags() + parse() themselves with controlled os.Args.
-func init() {
-	if os.Getenv("BASHISTDB_TEST") != "" {
-		Log = llog.New(0)
-		return
-	}
+// Parse reads the environment, the configuration file and the command line and
+// sets the exported fields. Call it once, before anything else uses this
+// package. If it fails, Mode is MODE_ERROR and Error holds the reason.
+func Parse() {
 	if err := parse(); err != nil {
 		Mode = MODE_ERROR
 		Error = err

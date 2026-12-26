@@ -25,10 +25,7 @@ import (
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/database"
-	"github.com/andmarios/bashistdb/llog"
 )
-
-var log *llog.Logger
 
 // Run is the local process of bashistdb.
 func Run() error {
@@ -37,8 +34,6 @@ func Run() error {
 		return fmt.Errorf("failed to load database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
-
-	log = conf.Log
 
 	switch conf.Operation {
 	case conf.OP_IMPORT:
@@ -51,7 +46,7 @@ func Run() error {
 		}
 		// We print to log because we usually want this to be quiet
 		// as we may run it every time we hit ENTER in a bash prompt.
-		log.Info.Println(stats)
+		conf.Log.Info.Println(stats)
 	case conf.OP_QUERY:
 		res, err := db.RunQuery(conf.QParams)
 		if err != nil {

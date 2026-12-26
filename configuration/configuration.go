@@ -392,15 +392,8 @@ func preprocessGrepStyleFlags() {
 // parse is the "main" of out configuration code.
 // Configuration seems a bit messy but that's the way it is.
 func parse() error {
-	// Create logger early so it's available even if parse fails.
-	// It will be recreated with the correct verbosity level later.
-	Log = llog.New(0)
-
-	// If this is set, skip reading settings from configuration file.
-	if t := os.Getenv("BASHISTDB_TEST"); t == "" {
-		if err := readConfFile(); err != nil {
-			return err
-		}
+	if err := readConfFile(); err != nil {
+		return err
 	}
 
 	// If port isn't set yet, set default port.
@@ -446,7 +439,7 @@ func parse() error {
 		Mode = MODE_LOCAL
 	}
 
-	// Recreate logger with the requested verbosity level. Server mode has
+	// Create the logger with the requested verbosity level. Server mode has
 	// just raised it, so this has to come after the mode is known.
 	Log = llog.New(verbosity)
 

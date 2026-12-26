@@ -31,11 +31,8 @@ import (
 	conf "github.com/andmarios/bashistdb/configuration"
 )
 
-func init() {
-	if conf.Log != nil {
-		conf.Log.Debug.Println("Lowmem build.")
-	}
-}
+// lowmem tells whether this is a lowmem build.
+const lowmem = true
 
 func encryptDispatch(conn net.Conn, m Message) error {
 	// We want to sent encrypted data.

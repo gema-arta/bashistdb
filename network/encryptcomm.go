@@ -30,6 +30,9 @@ import (
 	conf "github.com/andmarios/bashistdb/configuration"
 )
 
+// lowmem tells whether this is a lowmem build.
+const lowmem = false
+
 func encryptDispatch(conn net.Conn, m Message) error {
 	// We want to sent encrypted data.
 	// In order to encrypt, we need to first serialize the message.

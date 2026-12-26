@@ -24,15 +24,16 @@ import (
 	"os"
 
 	conf "github.com/andmarios/bashistdb/configuration"
-	"github.com/andmarios/bashistdb/llog"
 	"github.com/andmarios/bashistdb/local"
 	"github.com/andmarios/bashistdb/network"
 	"github.com/andmarios/bashistdb/setup"
 	"github.com/andmarios/bashistdb/version"
 )
 
-var log *llog.Logger
 var v = version.Version // a debug build will append pprof to this
+
+// startDebug is set by debug builds. It runs once the configuration is known.
+var startDebug func()
 
 func init() {
 	version.Version = vgVersion
@@ -40,7 +41,10 @@ func init() {
 }
 
 func main() {
-	log = conf.Log
+	conf.Parse()
+	if startDebug != nil {
+		startDebug()
+	}
 
 	switch conf.Mode {
 	case conf.MODE_PRINT_VERSION:
@@ -48,19 +52,19 @@ func main() {
 		fmt.Println("https://github.com/andmarios/bashistdb")
 	case conf.MODE_SERVER:
 		if err := network.ServerMode(); err != nil {
-			log.Fatalln(err)
+			conf.Log.Fatalln(err)
 		}
 	case conf.MODE_CLIENT:
 		if err := network.ClientMode(); err != nil {
-			log.Fatalln(err)
+			conf.Log.Fatalln(err)
 		}
 	case conf.MODE_LOCAL:
 		if err := local.Run(); err != nil {
-			log.Fatalln(err)
+			conf.Log.Fatalln(err)
 		}
 	case conf.MODE_INIT:
 		if err := setup.Apply(true); err != nil {
-			log.Fatalln(err)
+			conf.Log.Fatalln(err)
 		}
 	case conf.MODE_ERROR:
 		fmt.Printf("%s\n\n", conf.Error)

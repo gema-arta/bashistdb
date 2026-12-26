@@ -16,8 +16,7 @@
 // along with bashistdb.  If not, see <http://www.gnu.org/licenses/>.
 
 /*
-Testing configuration is difficult because it is meant to run on the init stage,
-use flags, use non-flag command line arguments, use environment variables and settings
+Testing configuration is difficult because it is meant to use flags, use non-flag command line arguments, use environment variables and settings
 from a file. All these are almost impossible to test. Even more so since they overlap.
 
 Thus we test parts of our code. In general we accept that the process below is correct:
@@ -43,10 +42,6 @@ import (
 	"strings"
 	"testing"
 )
-
-func init() {
-	_ = os.Setenv("BASHISTDB_TEST", "test")
-}
 
 func resetFlags(args ...string) {
 	os.Args = args
@@ -321,6 +316,15 @@ func TestParse(t *testing.T) {
 
 	PrintHelp(io.Discard)
 
+}
+
+func TestParseReportsErrors(t *testing.T) {
+	resetFlags("cmd", "-lastk", "5", "-topk", "5")
+	Error = nil
+	Parse()
+	if Mode != MODE_ERROR || Error == nil {
+		t.Errorf("bad flags should end in MODE_ERROR with a reason, got mode %d, error %v", Mode, Error)
+	}
 }
 
 func TestServerNeedsPassphrase(t *testing.T) {

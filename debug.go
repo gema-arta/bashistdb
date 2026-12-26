@@ -11,7 +11,10 @@ import (
 )
 
 func init() {
-	if conf.Mode == conf.MODE_SERVER { // Currently debug only needed for server
+	startDebug = func() {
+		if conf.Mode != conf.MODE_SERVER { // Currently debug only needed for server
+			return
+		}
 		v += "-pprof"
 		// Set up debug server
 		go func() {
