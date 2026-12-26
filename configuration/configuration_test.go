@@ -387,6 +387,25 @@ func TestServerNeedsPassphrase(t *testing.T) {
 	}
 }
 
+// Systems start services without USER. Only commands and queries need a user.
+func TestServerNeedsNoUser(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		ok   bool
+	}{
+		{[]string{"cmd", "-s", "-k", "pass"}, true},
+		{[]string{"cmd", "-V"}, true},
+		{[]string{"cmd", "ls"}, false},
+		{[]string{"cmd", "-r", "localhost", "ls"}, false},
+	} {
+		resetFlags(tt.args...)
+		user, host = "", ""
+		if err := parse(); (err == nil) != tt.ok {
+			t.Errorf("%v without a user, should it work: %v, got: %v", tt.args, tt.ok, err)
+		}
+	}
+}
+
 func TestServerModeLogsInfoByDefault(t *testing.T) {
 	resetFlags("cmd", "-s", "-k", "pass")
 	if err := parse(); err != nil {

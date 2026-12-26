@@ -489,14 +489,15 @@ func parse() error {
 		return err
 	}
 
-	// Protest about username issues.
-	if user == "" {
+	// Protest about username issues. Other modes than these do not need it.
+	needsUser := Mode == MODE_LOCAL || Mode == MODE_CLIENT
+	if user == "" && needsUser {
 		return errors.New("couldn't read username from $USER system variable and none was provided by -user flag")
 	}
 	User = user // TODO: remove
 
 	// Protest about hostname issues.
-	if host == "" {
+	if host == "" && needsUser {
 		return errors.New("couldn't get hostname from system and none was provided by -host flag")
 	}
 	Hostname = host // TODO: remove
