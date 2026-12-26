@@ -7,11 +7,8 @@
 # To install, on your top directory:
 # ln -s ../../git_hooks/pre-commit .git/hooks/pre-commit
 
-HASH="$(git rev-parse --short HEAD)"
-COMMITS="$(git rev-list HEAD --count bashistdb.go debug.go database/*.go network/*.go \
- llog/*.go configuration/*.go result/*.go local/*.go setup/*.go)"
-sed 's/Version = .*/Version = "'"$COMMITS"'.'"$HASH"'+"/' -i version/version.go
-git add version/version.go
+# Version metadata is generated via `go generate ./...` (go-versiongen),
+# so this hook only formats staged Go files.
 
 gofiles=$(git diff --cached --name-only --diff-filter=ACM | grep '.go$')
 [ -z "$gofiles" ] && exit 0
