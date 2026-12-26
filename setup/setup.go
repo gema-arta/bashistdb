@@ -21,13 +21,17 @@ Package setup provides functions to setup your system for bashistdb.
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/llog"
 	"github.com/andmarios/bashistdb/tools/addTimestamp2Hist/timestamp"
 )
+
+const bashrcMarker = `BASHISTDB_PID=`
 
 const appendLines = `export HISTTIMEFORMAT="%FT%T%z "
 if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
@@ -48,18 +52,26 @@ func init() {
 //  2. It (optionally) adds timestamps to your current history file, so it can
 //     be used with bashistdb. This step is also safe to run many times.
 func Apply(write bool) error {
-	// Setup bashrc for bashistdb
+	// Setup bashrc for bashistdb (idempotent if already configured)
 	bashrc := os.Getenv("HOME") + "/.bashrc"
-	f, err := os.OpenFile(bashrc, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("could not open bashrc: %w", err)
+	existing, err := os.ReadFile(bashrc)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("could not read bashrc: %w", err)
 	}
-	defer f.Close()
+	if strings.Contains(string(existing), bashrcMarker) {
+		log.Info.Println(bashrc + " already contains bashistdb configuration.")
+	} else {
+		f, err := os.OpenFile(bashrc, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return fmt.Errorf("could not open bashrc: %w", err)
+		}
+		defer f.Close()
 
-	if _, err = f.WriteString(appendLines); err != nil {
-		return fmt.Errorf("could not write bashrc: %w", err)
+		if _, err = f.WriteString(appendLines); err != nil {
+			return fmt.Errorf("could not write bashrc: %w", err)
+		}
+		log.Println("Updated " + bashrc + ", appended: \n" + appendLines)
 	}
-	log.Println("Updated " + bashrc + ", appended: \n" + appendLines)
 
 	// Convert bash_history
 	if write {
