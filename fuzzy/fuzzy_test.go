@@ -1,6 +1,9 @@
 package fuzzy
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestDamerauLevenshtein(t *testing.T) {
 	tests := []struct {
@@ -56,6 +59,10 @@ func TestScoreTokenAgainstWord(t *testing.T) {
 		{"OPS", "OPS-2453", true, "prefix after split is exact on sub-word"},
 		{"srti", "strip", true, "truncated + transposed prefix"},
 		{"srtip", "strip", true, "transposed full word"},
+		{"commit", "comt", true, "as many characters missing as allowed"},
+		{"commit", "com", false, "one more missing"},
+		{"commit", "cxommixt", true, "as many characters too many as allowed"},
+		{"xgti", "git", false, "short words allow for a single edit"},
 	}
 	for _, tt := range tests {
 		_, ok := scoreTokenAgainstWord(tt.token, tt.word)
@@ -174,4 +181,61 @@ func TestRankRelevanceOrder(t *testing.T) {
 	if len(matches) == 0 {
 		t.Fatal("expected at least one match for 'git OPS'")
 	}
+}
+
+// What Rank remembers from one target must not leak into the score of another.
+func TestRankScoresEachTargetOnItsOwn(t *testing.T) {
+	targets := []string{
+		"git commit -m fix", "gti comit", "kubectl apply -f deploy-prod.yaml", "commit git", "git", "",
+		"GIT Commit", "docker commit web1", "github-commit.log", "git git git", "cd commits/git", "git commit -m fix",
+	}
+	for _, pattern := range []string{"git", "gti comit", "git git", "commit GIT", "prod kubeclt", "zz", ""} {
+		var want []Match
+		for i, target := range targets {
+			if score, ok := Score(pattern, target); ok {
+				want = append(want, Match{Score: score, Index: i})
+			}
+		}
+		got := Rank(pattern, targets)
+		if len(got) != len(want) {
+			t.Errorf("Rank(%q) found %d targets, wanted %d", pattern, len(got), len(want))
+		}
+		scores := make(map[int]int)
+		for i, m := range got {
+			scores[m.Index] = m.Score
+			if i > 0 && (m.Score > got[i-1].Score || m.Score == got[i-1].Score && m.Index < got[i-1].Index) {
+				t.Errorf("Rank(%q) should put higher scores first and keep the order of equal ones: %v", pattern, got)
+			}
+		}
+		for _, m := range want {
+			if s, ok := scores[m.Index]; !ok || s != m.Score {
+				t.Errorf("Rank(%q) gives %q a score of %d, wanted %d", pattern, targets[m.Index], s, m.Score)
+			}
+		}
+	}
+}
+
+// The same words come up in command after command, and comparing them is what
+// takes time. Allocations tell whether it happens again for each command.
+func TestRankComparesEachWordOnce(t *testing.T) {
+	cost := func(n int) float64 {
+		targets := make([]string, n)
+		for i := range targets {
+			targets[i] = "kubectl apply -f deploy-prod.yaml --context staging"
+		}
+		return testing.AllocsPerRun(5, func() { Rank("kubeclt aply stagign", targets) })
+	}
+	if perTarget := (cost(1000) - cost(1)) / 999; perTarget > 10 {
+		t.Errorf("a target with known words should only cost the splitting, got %.1f allocations", perTarget)
+	}
+}
+
+func ExampleRank() {
+	targets := []string{"ls -la", "git commit -m fix", "gitk"}
+	for _, m := range Rank("git", targets) {
+		fmt.Println(targets[m.Index])
+	}
+	// Output:
+	// git commit -m fix
+	// gitk
 }

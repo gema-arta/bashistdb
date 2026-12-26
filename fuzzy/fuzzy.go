@@ -88,7 +88,7 @@ func splitWords(s string) []string {
 	s = wordReplacer.Replace(s)
 
 	raw := strings.Fields(s)
-	var words []string
+	words := make([]string, 0, 2*len(raw))
 	for _, w := range raw {
 		// Strip leading dashes (flags like -am, --force)
 		clean := strings.TrimLeft(w, "-")
@@ -102,16 +102,16 @@ func splitWords(s string) []string {
 		}
 		words = append(words, clean)
 		// Also split on internal hyphens (e.g. "OPS-2453" -> "OPS", "2453")
-		if parts := strings.Split(clean, "-"); len(parts) > 1 {
-			for _, p := range parts {
+		if strings.Contains(clean, "-") {
+			for p := range strings.SplitSeq(clean, "-") {
 				if p != "" {
 					words = append(words, p)
 				}
 			}
 		}
 		// Also split on dots (e.g. "deploy-prod.yaml" -> also "yaml")
-		if parts := strings.Split(clean, "."); len(parts) > 1 {
-			for _, p := range parts {
+		if strings.Contains(clean, ".") {
+			for p := range strings.SplitSeq(clean, ".") {
 				if p != "" {
 					words = append(words, p)
 				}
@@ -163,9 +163,12 @@ func scoreTokenAgainstWord(token, word string) (int, bool) {
 	// Edit distance match (typo tolerance)
 	maxDist := maxEditDistance(len(tRunes))
 	if maxDist > 0 {
-		dist := damerauLevenshtein(tLower, wLower)
-		if dist <= maxDist {
-			return scoreEditBase + (maxDist-dist)*10, true
+		// Each character of difference in length takes an edit, so most words
+		// are out without a closer look.
+		if diff := len(tRunes) - len(wRunes); -maxDist <= diff && diff <= maxDist {
+			if dist := damerauLevenshtein(tLower, wLower); dist <= maxDist {
+				return scoreEditBase + (maxDist-dist)*10, true
+			}
 		}
 		// Also try prefix edit distance for longer words.
 		// This handles truncated+typo input like "srti" matching "strip":
@@ -173,8 +176,7 @@ func scoreTokenAgainstWord(token, word string) (int, bool) {
 		if len(wRunes) > len(tRunes) {
 			end := min(len(tRunes)+maxDist, len(wRunes))
 			for pl := len(tRunes); pl <= end; pl++ {
-				dist = damerauLevenshtein(tLower, string(wRunes[:pl]))
-				if dist <= maxDist {
+				if dist := damerauLevenshtein(tLower, string(wRunes[:pl])); dist <= maxDist {
 					return scoreEditBase + (maxDist-dist)*5, true
 				}
 			}
@@ -184,40 +186,57 @@ func scoreTokenAgainstWord(token, word string) (int, bool) {
 	return 0, false
 }
 
-// scoreTokenWords scores a search token against pre-split target words.
-func scoreTokenWords(token string, words []string) (int, bool) {
-	bestScore := 0
-	matched := false
+// A scorer matches targets against a search pattern. It remembers the scores of
+// the words it has seen, since most commands consist of the same few words.
+type scorer struct {
+	tokens []string
+	known  []map[string]int // For each token, the score of words; 0 if they do not match
+}
 
-	for _, word := range words {
-		s, ok := scoreTokenAgainstWord(token, word)
-		if ok && s > bestScore {
-			bestScore = s
-			matched = true
-		}
+func newScorer(pattern string) scorer {
+	s := scorer{tokens: strings.Fields(pattern)}
+	s.known = make([]map[string]int, len(s.tokens))
+	for i := range s.known {
+		s.known[i] = make(map[string]int)
 	}
-	return bestScore, matched
+	return s
+}
+
+// score returns the total score of a target and whether all tokens matched.
+func (s scorer) score(target string) (int, bool) {
+	if len(s.tokens) == 0 {
+		return 0, true
+	}
+	words := splitWords(target)
+	total := 0
+	for i := range s.tokens {
+		best := 0
+		for _, word := range words {
+			best = max(best, s.scoreWord(i, word))
+		}
+		if best == 0 {
+			return 0, false
+		}
+		total += best
+	}
+	return total, true
+}
+
+// scoreWord returns the score of a word for the i-th token.
+func (s scorer) scoreWord(i int, word string) int {
+	score, ok := s.known[i][word]
+	if !ok {
+		score, _ = scoreTokenAgainstWord(s.tokens[i], word)
+		s.known[i][word] = score
+	}
+	return score
 }
 
 // Score evaluates how well a multi-word search pattern matches a target string.
 // Every whitespace-separated token in the pattern must match a word in the target
 // for the overall match to succeed. Returns the total score and whether all tokens matched.
 func Score(pattern, target string) (int, bool) {
-	tokens := strings.Fields(pattern)
-	if len(tokens) == 0 {
-		return 0, true
-	}
-
-	words := splitWords(target)
-	totalScore := 0
-	for _, token := range tokens {
-		s, ok := scoreTokenWords(token, words)
-		if !ok {
-			return 0, false
-		}
-		totalScore += s
-	}
-	return totalScore, true
+	return newScorer(pattern).score(target)
 }
 
 // Rank scores every target string against the pattern and returns matches sorted
@@ -225,8 +244,9 @@ func Score(pattern, target string) (int, bool) {
 // Targets with equal scores keep their order.
 func Rank(pattern string, targets []string) []Match {
 	var matches []Match
+	s := newScorer(pattern)
 	for i, t := range targets {
-		if score, ok := Score(pattern, t); ok {
+		if score, ok := s.score(t); ok {
 			matches = append(matches, Match{Score: score, Index: i})
 		}
 	}
