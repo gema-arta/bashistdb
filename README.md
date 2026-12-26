@@ -215,7 +215,8 @@ Run the server with a persistent volume:
         ghcr.io/andmarios/bashistdb:latest
 
 The image runs in server mode by default, uses `/data` as the database directory,
-and exposes port `25625`.
+and exposes port `25625`. It runs as user 65532; if you mount a directory of the host at
+`/data`, that user needs write access to it.
 
 License
 -------

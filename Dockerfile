@@ -8,6 +8,7 @@ RUN go mod download
 COPY . .
 
 RUN go build -ldflags='-s -w -extldflags "-static"' -o /bashistdb .
+RUN mkdir /data
 
 FROM gcr.io/distroless/static:nonroot
 
@@ -15,6 +16,9 @@ ENV USER=bashistdb
 ENV HOME=/data
 
 COPY --from=build /bashistdb /usr/local/bin/bashistdb
+# A new volume takes its owner from here. Without it, it would belong to root and
+# the server, which runs as nonroot (65532), could not create its database.
+COPY --from=build --chown=65532:65532 /data /data
 
 VOLUME /data
 EXPOSE 25625
