@@ -3,7 +3,9 @@ package network
 import (
 	"bytes"
 	"context"
+	"encoding/gob"
 	"net"
+	"strings"
 	"testing"
 
 	conf "github.com/andmarios/bashistdb/configuration"
@@ -140,5 +142,31 @@ func TestSealedMessagesDiffer(t *testing.T) {
 	b, errB := seal(Message{Type: RESULT}, key)
 	if errA != nil || errB != nil || bytes.Equal(a[:nonceSize], b[:nonceSize]) {
 		t.Errorf("each message needs a nonce of its own, errors: %v, %v", errA, errB)
+	}
+}
+
+// A client that takes its own request for the reply would believe that its commands arrived.
+func TestClientRefusesItsOwnRequestAsReply(t *testing.T) {
+	conf.Key = []byte("test-key")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	conf.Address = l.Addr().String()
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		var encrypted []byte
+		if err := gob.NewDecoder(conn).Decode(&encrypted); err == nil {
+			_ = dispatch(conn, encrypted)
+		}
+	}()
+	reply, err := exchange(Message{Type: HISTORY, Payload: []byte("  1  2026-01-10T12:00:00+0000 ls\n")})
+	if err == nil || !strings.Contains(err.Error(), "not a reply") {
+		t.Errorf("the client should refuse it, got %q, %v", reply.Payload, err)
 	}
 }

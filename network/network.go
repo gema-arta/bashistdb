@@ -201,6 +201,11 @@ func exchange(msg Message) (Message, error) {
 		return Message{}, err
 	}
 
+	if reply.Type != RESULT && reply.Type != LOGINFO {
+		// Older servers encrypt replies with the passphrase, as we do with
+		// requests, so somebody in between could send us back our own.
+		return Message{}, errors.New("what the server sent is not a reply")
+	}
 	if reply.Version != version.Version {
 		conf.Log.Info.Println("Server runs different bashistdb version from client:", reply.Version)
 	}
