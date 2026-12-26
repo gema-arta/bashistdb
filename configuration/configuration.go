@@ -22,10 +22,13 @@ import (
 	"cmp"
 	"errors"
 	"flag"
+	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/andmarios/bashistdb/llog"
@@ -278,12 +281,12 @@ func setOpAndQParams() error {
 		QParams.Type = QUERY_DEMO
 	}
 
-	if availableFormats[format] { // Query uses output format
-		QParams.Format = format
-	} else {
-		Log.Info.Println("The specified format doesn't exist. Reverting to default:", FORMAT_DEFAULT)
-		QParams.Format = FORMAT_DEFAULT
+	// Programs that read our output should not get another format than they expect.
+	if !availableFormats[format] {
+		return fmt.Errorf("unknown format %q, available are: %s", format,
+			strings.Join(slices.Sorted(maps.Keys(availableFormats)), ", "))
 	}
+	QParams.Format = format
 
 	switch uniqueSet {
 	case true:
