@@ -67,7 +67,7 @@ func main() {
 			conf.Log.Fatalln(err)
 		}
 	case conf.MODE_ERROR:
-		fmt.Printf("%s\n\n", conf.Error)
+		_, _ = fmt.Fprintf(os.Stderr, "%s\n\n", conf.Error)
 		conf.PrintHelp(os.Stderr) // On error help goes to stderr
 		os.Exit(1)
 	case conf.MODE_HELP:
