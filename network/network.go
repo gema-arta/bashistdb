@@ -84,8 +84,15 @@ func ServerMode() error {
 	return serve(s)
 }
 
+// maxConcurrentConns bounds simultaneously handled client connections.
+const maxConcurrentConns = 64
+
+// maxEncryptedMessageSize bounds the raw encrypted payload read from a peer.
+const maxEncryptedMessageSize = 64 << 20 // 64 MiB
+
 // serve accepts connections until the listener closes.
 func serve(s net.Listener) error {
+	sem := make(chan struct{}, maxConcurrentConns)
 	for {
 		conn, err := s.Accept()
 		if err != nil {
@@ -98,8 +105,17 @@ func serve(s net.Listener) error {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
-		go handleConn(conn)
+		select {
+		case sem <- struct{}{}:
+			log.Info.Printf("Connection from %s.\n", conn.RemoteAddr())
+			go func() {
+				defer func() { <-sem }()
+				handleConn(conn)
+			}()
+		default:
+			log.Info.Printf("Rejecting connection from %s: too many concurrent connections.\n", conn.RemoteAddr())
+			_ = conn.Close()
+		}
 	}
 }
 
@@ -135,6 +151,7 @@ func ClientMode() error {
 
 	msg.Version = version.Version
 
+	_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	if err := encryptDispatch(conn, msg); err != nil {
 		return err
 	}

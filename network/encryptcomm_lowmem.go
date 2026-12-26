@@ -22,6 +22,7 @@ package network
 import (
 	"bytes"
 	"encoding/gob"
+	"io"
 	"net"
 	"runtime/debug"
 
@@ -75,7 +76,7 @@ func receiveDecrypt(conn net.Conn) (Message, error) {
 
 	// Receive data and de-serialize to get the encrypted message
 	encMsg := new([]byte)
-	receive := gob.NewDecoder(conn)
+	receive := gob.NewDecoder(io.LimitReader(conn, maxEncryptedMessageSize))
 	if err := receive.Decode(encMsg); err != nil {
 		return Message{}, err
 	}
