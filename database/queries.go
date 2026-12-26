@@ -163,7 +163,8 @@ func (d Database) DefaultQuery(qp conf.QueryParams) ([]byte, error) {
 			args...)
 	default:
 		rows, err = d.Query(`SELECT rowid, * FROM history
-                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause,
+                                         WHERE user LIKE ? AND host LIKE ? `+commandQuery+filterClause+`
+                                         ORDER BY datetime ASC, rowid ASC`,
 			args...)
 	}
 	if err != nil {

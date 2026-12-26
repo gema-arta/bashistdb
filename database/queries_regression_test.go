@@ -47,6 +47,28 @@ func TestLastKKeepsOrderWithinSameSecond(t *testing.T) {
 	}
 }
 
+// The restore format rebuilds ~/.bash_history from this query, so the order matters.
+func TestDefaultQueryIsChronological(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	loadHistory(t, db, "  1  2015-10-12T12:00:00+0000 newer\n")
+	loadHistory(t, db, "  1  2015-10-11T12:00:00+0000 older\n")
+
+	for _, qp := range []conf.QueryParams{
+		{Type: conf.QUERY, User: "user", Host: "host", Command: "%%", Format: conf.FORMAT_COMMAND_LINE},
+		{Type: conf.QUERY, User: "user", Host: "host", Command: "er$", Regex: true, Format: conf.FORMAT_COMMAND_LINE},
+	} {
+		got, err := db.DefaultQuery(qp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const want = "2 older\n1 newer"
+		if string(got) != want {
+			t.Errorf("history imported later should still come in order of time (regex: %v).\nWanted: %q\nGot   : %q", qp.Regex, want, got)
+		}
+	}
+}
+
 func TestLastKUniqueReturnsMostRecentExecution(t *testing.T) {
 	db, cleanup := newTestDB(t)
 	defer cleanup()
