@@ -468,6 +468,14 @@ var connLog struct {
 	last time.Time
 }
 
+// The log keeps the latest maxConnections. Each connection removes up to
+// maxCleanup older ones, so that a log from before there was a limit does not
+// keep the first client waiting.
+const (
+	maxConnections = 100000
+	maxCleanup     = 1000
+)
+
 // rdnsSem bounds concurrent reverse DNS lookups triggered by LogConn.
 var rdnsSem = make(chan struct{}, 8)
 
@@ -488,9 +496,19 @@ func (d Database) LogConn(remote net.Addr) error {
 	}
 	connLog.last = t
 	// Store IP and datetime
-	_, err = d.Exec(`INSERT INTO connlog VALUES (?, ?);`, t, ip)
+	res, err := d.Exec(`INSERT INTO connlog VALUES (?, ?);`, t, ip)
 	if err != nil {
 		return err
+	}
+	// Row ids go up with time.
+	if row, err := res.LastInsertId(); err != nil {
+		return err
+	} else if row > maxConnections {
+		if _, err := d.Exec(`DELETE FROM connlog WHERE rowid IN
+                                       (SELECT rowid FROM connlog WHERE rowid <= ? ORDER BY rowid LIMIT ?)`,
+			row-maxConnections, maxCleanup); err != nil {
+			return err
+		}
 	}
 	// Perform a reverse lookup if needed without spawning unbounded goroutines.
 	select {

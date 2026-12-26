@@ -145,6 +145,8 @@ Update a variable in the configuration:
 
     $ bashistdb -k <NEW PASSPHRASE> -save
 
+The server logs its latest 100000 connections in its database, table `connlog`.
+
 Messages are encrypted using NaCl secret-key authenticated encryption and
 scrypt key derivation. Check <https://github.com/andmarios/crypto/nacl/saltsecret>
 if you are interested for a higher lever wrapper for golang's crypto/nacl/secretbox.
