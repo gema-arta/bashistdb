@@ -96,5 +96,9 @@ func writeConfFile() error {
 		return err
 	}
 	data = append(data, '\n')
+	// WriteFile sets the permissions of new files only.
+	if err := os.Chmod(confFile, 0600); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return os.WriteFile(confFile, data, 0600)
 }

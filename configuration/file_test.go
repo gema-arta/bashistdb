@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -201,5 +202,23 @@ func TestSavedDatabaseDoesNotDependOnTheDirectory(t *testing.T) {
 		if got := saved(t, file, database, ""); got != want {
 			t.Errorf("%s should be saved as %s, got %s", database, want, got)
 		}
+	}
+}
+
+// The file may exist already, written by hand, and now it gets a passphrase.
+func TestConfFileBecomesPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such permissions")
+	}
+	file := filepath.Join(t.TempDir(), "test.conf")
+	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0644); err != nil { // Regardless of the umask
+		t.Fatal(err)
+	}
+	saved(t, file, "my.sqlite3", "secret")
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0600 {
+		t.Errorf("the file with the passphrase should be accessible by its owner only, got %v, %v", info.Mode(), err)
 	}
 }
