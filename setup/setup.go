@@ -21,10 +21,12 @@ Package setup provides functions to setup your system for bashistdb.
 package setup
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/tools/addTimestamp2Hist/timestamp"
@@ -43,7 +45,8 @@ fi
 //  1. It appends to your ~/.bashrc two lines to make your history timestamped
 //     and your prompt send your commands to bashistdb.
 //  2. It (optionally) adds timestamps to your current history file, so it can
-//     be used with bashistdb. This step is also safe to run many times.
+//     be used with bashistdb, and keeps a copy of the original. This step is
+//     also safe to run many times.
 func Apply(write bool) error {
 	// Setup bashrc for bashistdb (idempotent if already configured)
 	bashrc := os.Getenv("HOME") + "/.bashrc"
@@ -60,7 +63,11 @@ func Apply(write bool) error {
 		}
 		defer func() { _ = f.Close() }()
 
-		if _, err = f.WriteString(appendLines); err != nil {
+		lines := appendLines
+		if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
+			lines = "\n" + lines
+		}
+		if _, err = f.WriteString(lines); err != nil {
 			return fmt.Errorf("could not write bashrc: %w", err)
 		}
 		conf.Log.Println("Updated " + bashrc + ", appended: \n" + appendLines)
@@ -68,20 +75,50 @@ func Apply(write bool) error {
 
 	// Convert bash_history
 	if write {
-		bashHistory := os.Getenv("HOME") + "/.bash_history"
-		historyIn, err := os.ReadFile(bashHistory)
-		if err != nil {
-			return fmt.Errorf("could not read bash_history: %w", err)
-		}
-
-		historyOut := timestamp.Convert(historyIn, 12)
-
-		err = os.WriteFile(bashHistory, historyOut, 0600)
-		if err != nil {
-			return fmt.Errorf("could not write bash_history: %w", err)
-		}
-		conf.Log.Println("Updated " + bashHistory)
+		return stampHistory(os.Getenv("HOME") + "/.bash_history")
 	}
 
 	return nil
+}
+
+// stampHistory adds the timestamps missing from a bash history file. It copies
+// the original next to it first.
+func stampHistory(path string) error {
+	historyIn, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		conf.Log.Info.Println("There is no " + path + " to add timestamps to.")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("could not read bash_history: %w", err)
+	}
+
+	historyOut := timestamp.Convert(historyIn, 12)
+	if bytes.Equal(historyIn, historyOut) {
+		conf.Log.Info.Println(path + " has timestamps already.")
+		return nil
+	}
+
+	backup := path + ".bak-" + time.Now().Format("20060102T150405")
+	if err := writeNew(backup, historyIn); err != nil {
+		return fmt.Errorf("could not copy bash_history: %w", err)
+	}
+	if err := os.WriteFile(path, historyOut, 0600); err != nil {
+		return fmt.Errorf("could not write bash_history: %w", err)
+	}
+	conf.Log.Println("Updated " + path + ", the original is at " + backup)
+	return nil
+}
+
+// writeNew writes a file that must not exist yet.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

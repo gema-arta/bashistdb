@@ -249,7 +249,8 @@ Available options:
         Setup system for bashistdb: (1) Save settings to file. (2) Add to bashrc
         functions to timestamp history and sent each command to bashistdb
         (remote or local, taken from settings), (3) add a unique serial
-        timestamp to any untimestamped line in your bash_history.
+        timestamp to any untimestamped line in your bash_history, after
+        copying the original to ~/.bash_history.bak-DATE.
 
     -h, --help
         This text.`)

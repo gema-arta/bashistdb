@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,5 +59,75 @@ func TestPromptCommandStaysValid(t *testing.T) {
 		if got := string(out); !strings.HasPrefix(got, existing) || !strings.Contains(got, "BASHISTDB_PID=$$") {
 			t.Errorf("PROMPT_COMMAND should hold %q and our command, got %q", existing, got)
 		}
+	}
+}
+
+// setHome points HOME to an empty directory and returns the paths of .bashrc and .bash_history in it.
+func setHome(t *testing.T) (bashrc, history string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	original := conf.Log
+	conf.Log = llog.New(llog.SILENT)
+	conf.Log.SetOutput(io.Discard)
+	t.Cleanup(func() { conf.Log = original })
+	return filepath.Join(home, ".bashrc"), filepath.Join(home, ".bash_history")
+}
+
+func TestApplyWithoutHistoryFile(t *testing.T) {
+	bashrc, history := setHome(t)
+
+	if err := Apply(true); err != nil {
+		t.Errorf("a new account has no history to convert, which is fine, got: %v", err)
+	}
+	if data, _ := os.ReadFile(bashrc); !strings.Contains(string(data), bashrcMarker) {
+		t.Errorf(".bashrc should be set up, got: %q", data)
+	}
+	if _, err := os.Stat(history); err == nil {
+		t.Error("no history file should be made up")
+	}
+}
+
+func TestApplyKeepsACopyOfTheHistory(t *testing.T) {
+	_, history := setHome(t)
+	const original = "ls\npwd\n"
+	if err := os.WriteFile(history, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ { // The second run has nothing to change and nothing to copy.
+		if err := Apply(true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if data, _ := os.ReadFile(history); string(data) == original {
+		t.Error("the history should have timestamps now")
+	}
+	copies, err := filepath.Glob(history + ".bak-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(copies) != 1 {
+		t.Fatalf("there should be one copy of the original history, got %v", copies)
+	}
+	if data, _ := os.ReadFile(copies[0]); string(data) != original {
+		t.Errorf("the copy should hold the original history, got %q", data)
+	}
+	if info, err := os.Stat(copies[0]); err != nil || info.Mode().Perm() != 0600 {
+		t.Errorf("the copy should be accessible by its owner only, got %v, %v", info.Mode(), err)
+	}
+}
+
+func TestApplyAfterUnterminatedLastLine(t *testing.T) {
+	bashrc, _ := setHome(t)
+	if err := os.WriteFile(bashrc, []byte("alias ll='ls -l'"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(false); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(bashrc); !strings.HasPrefix(string(data), "alias ll='ls -l'\nexport ") {
+		t.Errorf("our lines should start on a line of their own, got: %q", data)
 	}
 }

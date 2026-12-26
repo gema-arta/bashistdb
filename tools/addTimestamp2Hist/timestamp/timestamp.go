@@ -14,13 +14,17 @@ import (
 	"time"
 )
 
+// timestampLine matches the lines bash writes before each command.
+var timestampLine = regexp.MustCompile(`^#[0-9]+$`)
+
 // Convert takes the content of a bash history file and number of months
 // to span the non-timestamped lines accross.
-// It processes the history line by line, adding timestamps where needed.
+// It adds a timestamp to every line before the first one that has a timestamp
+// already. From there on the history stays as it is: for bash a timestamp
+// covers all lines up to the next one, so a line without a timestamp of its own
+// belongs to a command that spans several lines.
 // Thus it is *safe* to run many times.
 func Convert(history []byte, months int) []byte {
-	hasTimestamp := regexp.MustCompile("^#")
-
 	// Split input to lines
 	lines := strings.Split(string(history), "\n")
 
@@ -30,19 +34,18 @@ func Convert(history []byte, months int) []byte {
 	space := now.Sub(since) / time.Duration(len(lines))
 
 	var out bytes.Buffer
-	for i := 0; i < len(lines); i++ {
-		if hasTimestamp.MatchString(lines[i]) { // Timestamped, just copy
-			if i+1 < len(lines) {
-				fmt.Fprintf(&out, "%s\n%s\n", lines[i], lines[i+1])
-				i++
-			} else {
-				fmt.Fprintf(&out, "%s\n", lines[i])
+	for i, line := range lines {
+		if timestampLine.MatchString(line) {
+			rest := strings.Join(lines[i:], "\n")
+			out.WriteString(rest)
+			if !strings.HasSuffix(rest, "\n") {
+				out.WriteByte('\n')
 			}
-			continue
+			break
 		}
-		if lines[i] != "" { // Line not timestamped and not empty?
+		if line != "" { // Line not timestamped and not empty?
 			fmt.Fprintf(&out, "#%d\n", since.Unix()+int64(i)*int64(space.Seconds()))
-			fmt.Fprintf(&out, "%s\n", lines[i])
+			fmt.Fprintf(&out, "%s\n", line)
 		}
 	}
 	return out.Bytes()

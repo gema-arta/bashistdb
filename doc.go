@@ -46,7 +46,7 @@ timestamps to it. Bashistdb can perform these steps for you in one step:
 	$ bashistdb -init
 
 That's it. Logout and login (or source your bashrc) for the changes to take
-effect.
+effect. The original history is kept as ~/.bash_history.bak-DATE.
 
 #### Initializing manually ####
 
