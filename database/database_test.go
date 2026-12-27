@@ -21,6 +21,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	l "log"
 	"net"
 	"os"
@@ -283,27 +284,59 @@ func addRecord(t *testing.T, db Database, user, host, command string, at time.Ti
 	}
 }
 
-// History holds secrets now and then; other users have no business reading it.
-func TestNewDatabaseIsPrivate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no such permissions")
-	}
-	path := filepath.Join(t.TempDir(), "new.sqlite3")
-	db, err := NewWithPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-
+// expectPermissions checks who may read a database that is open.
+func expectPermissions(t *testing.T, what, path string, want os.FileMode) {
+	t.Helper()
 	for _, f := range []string{path, path + "-wal"} {
 		info, err := os.Stat(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if perm := info.Mode().Perm(); perm&0077 != 0 {
-			t.Errorf("%s should be accessible by its owner only, got %v", filepath.Base(f), perm)
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s: wanted %v for %s, got %v", what, want, filepath.Base(f), got)
 		}
 	}
+}
+
+// History holds secrets now and then; other users have no business reading it.
+func TestNewDatabaseIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such permissions")
+	}
+	for _, format := range []string{"%s", "%s?cache=private", "file:%s", "file://%s?mode=rwc"} {
+		path := filepath.Join(t.TempDir(), "new.sqlite3")
+		db, err := NewWithPath(fmt.Sprintf(format, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectPermissions(t, fmt.Sprintf(format, "a new database"), path, 0600)
+		_ = db.Close()
+	}
+}
+
+// Older versions went by the umask, which usually lets everyone read.
+func TestUpgradeMakesDatabasePrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such permissions")
+	}
+	path := oldDatabase(t, schema22)
+	open := func(before os.FileMode) Database {
+		if err := os.Chmod(path, before); err != nil {
+			t.Fatal(err)
+		}
+		db, err := NewWithPath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open(0644)
+	expectPermissions(t, "after the upgrade", path, 0600)
+	_ = db.Close()
+
+	db = open(0640)
+	defer func() { _ = db.Close() }()
+	expectPermissions(t, "shared by its owner since", path, 0640)
 }
 
 func TestDeleteRowsOnClosedDB(t *testing.T) {

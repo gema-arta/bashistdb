@@ -31,6 +31,8 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -96,7 +98,7 @@ func useWAL(db *sql.DB) error {
 // history holds secrets now and then, while SQLite would go by the umask. The
 // -wal and -shm files get their permissions from the database file.
 func createPrivate(path string) error {
-	if path == ":memory:" || strings.HasPrefix(path, "file:") {
+	if path == ":memory:" || isURI(path) {
 		return nil
 	}
 	path, _, _ = strings.Cut(path, "?") // What follows are options for SQLite.
@@ -108,6 +110,24 @@ func createPrivate(path string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// isURI tells whether SQLite takes the path for a URI: https://www.sqlite.org/uri.html
+func isURI(path string) bool {
+	return strings.HasPrefix(path, "file:")
+}
+
+// closeToOthers makes the database file accessible to its owner only and tells
+// whether it was not before.
+func closeToOthers(file string) (changed bool, err error) {
+	if file == "" || runtime.GOOS == "windows" { // In memory, or without such permissions
+		return false, nil
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm()&0077 == 0 {
+		return false, err
+	}
+	return true, os.Chmod(file, info.Mode().Perm()&^0077)
 }
 
 // New returns a new Database instance. It gets the filename for the
@@ -129,25 +149,7 @@ func open(path string) (Database, error) {
 	if err != nil {
 		return Database{}, err
 	}
-	if err := useWAL(db); err != nil {
-		_ = db.Close()
-		return Database{}, err
-	}
-	// Whether the file exists says little: it may be empty, or another
-	// process may be creating it right now. The schema does.
-	var objects int
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master`).Scan(&objects); err != nil {
-		_ = db.Close()
-		return Database{}, err
-	}
-	if objects == 0 {
-		conf.Log.Info.Println("New database. Creating tables.")
-		err = initDB(db)
-	} else {
-		conf.Log.Info.Println("Database file found.")
-		err = migrate(db)
-	}
-	if err != nil {
+	if err := prepare(db, isURI(path)); err != nil {
 		_ = db.Close()
 		return Database{}, err
 	}
@@ -158,6 +160,50 @@ func open(path string) (Database, error) {
 		return Database{}, err
 	}
 	return Database{db, statements{insert}}, nil
+}
+
+// prepare gives a database the current schema, whatever state it is in.
+func prepare(db *sql.DB, uri bool) error {
+	// SQLite knows best which file a URI means. It has created it by now.
+	var file string
+	if err := db.QueryRow(`SELECT coalesce(file, '') FROM pragma_database_list WHERE name='main'`).Scan(&file); err != nil {
+		return err
+	}
+	// Whether the file exists says little: it may be empty, or another
+	// process may be creating it right now. The schema does.
+	var objects int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master`).Scan(&objects); err != nil {
+		return err
+	}
+	isNew, isOld := objects == 0, false
+	if !isNew {
+		version, err := schemaVersion(db)
+		if err != nil {
+			return err
+		}
+		isOld = slices.ContainsFunc(migrations, func(m migration) bool { return m.from == version })
+	}
+
+	// Older versions left it to the umask who may read the database. This is put
+	// right once, with the upgrade; what the owner decides later is not touched.
+	// It has to happen before SQLite creates the -wal file.
+	if isOld || isNew && uri {
+		changed, err := closeToOthers(file)
+		if err != nil {
+			conf.Log.Info.Println("Could not close the database to other users:", err)
+		} else if changed && isOld {
+			conf.Log.Printf("Other users could access %s. From now on only you can.", file)
+		}
+	}
+	if err := useWAL(db); err != nil {
+		return err
+	}
+	if isNew {
+		conf.Log.Info.Println("New database. Creating tables.")
+		return initDB(db)
+	}
+	conf.Log.Info.Println("Database file found.")
+	return migrate(db)
 }
 
 // initDB creates the schema of a new database. SQLite compares datetimes as
@@ -537,8 +583,10 @@ func (d Database) LogConn(remote net.Addr) error {
 	return nil
 }
 
+type migration struct{ from, to, stmt string }
+
 // migrations lead a database to the current schema, one version at a time.
-var migrations = []struct{ from, to, stmt string }{
+var migrations = []migration{
 	{"1", "2", `
 CREATE TABLE connlog_new (
     datetime TEXT PRIMARY KEY,

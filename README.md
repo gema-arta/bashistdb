@@ -86,8 +86,9 @@ the 24 last months. The original is kept as `~/.bash_history.bak-DATE`.
 
 A new version may need to change the database. It does so the first time it opens
 it, after which older versions refuse to open that database. If you run a server,
-stop it before you upgrade. Databases created before version 3 of the schema may be
-readable by other users of the machine; `chmod 600 ~/.bashistdb.sqlite3` fixes that.
+stop it before you upgrade. Older versions let other users of the machine read the
+database if your umask does. This change takes their access away; if you share the
+database on purpose, give it back with `chmod`.
 
 ### Local mode ###
 
