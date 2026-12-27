@@ -104,11 +104,15 @@ Perform a query:
 
 	$ bashistdb <SEARCH TERM>
 
-See when your last commands ran. On a terminal the time is yellow:
+See when your last commands ran and how they ended. On a terminal the time is yellow and
+an exit code other than 0 is red:
 
 	$ bashistdb -lastk 2 -f recent
-	cd ~                                               # rtime@ 2026-01-10 12:00:00
-	ls                                                 # rtime@ 2026-01-10 12:00:05
+	cd ~                                               # rtime@ 2026-01-10 12:00:00 exit 0
+	ls missing                                         # rtime@ 2026-01-10 12:00:05 exit 2
+
+The exit code comes from the prompt. It is not known for commands that you import with
+`history` or that ran before bashistdb recorded it.
 
 Restore your history file, percent sign (%) acts as wildcard for the query:
 

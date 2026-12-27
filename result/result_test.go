@@ -111,13 +111,37 @@ func TestRecentShowsTheTimeNextToTheCommand(t *testing.T) {
 	}
 }
 
+func TestRecentShowsHowTheCommandEnded(t *testing.T) {
+	const line = "make                                               # rtime@ 2026-01-10 12:00:00"
+	for _, test := range []struct{ exitcode, want, colored string }{
+		{"", "", ""}, // Not known
+		{"0", " exit 0", " exit 0"},
+		{"2", " exit 2", " exit \x1b[31m2\x1b[0m"},
+		{"130", " exit 130", " exit \x1b[31m130\x1b[0m"},
+	} {
+		for _, color := range []bool{false, true} {
+			want := line + test.want
+			if color {
+				want = strings.Replace(line, "2026-01-10 12:00:00", "\x1b[33m2026-01-10 12:00:00\x1b[0m", 1) + test.colored
+			}
+			var out bytes.Buffer
+			r := ForQuery(&out, conf.QueryParams{Format: conf.FORMAT_RECENT, Color: color})
+			r.AddRow(8, "user", "host", "make", "123", "/home", test.exitcode, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC))
+			r.End()
+			if out.String() != want {
+				t.Errorf("exit code %q, color %v:\nwanted %q\ngot    %q", test.exitcode, color, want, out.String())
+			}
+		}
+	}
+}
+
 // Other formats go to files and programs, and have no colors.
 func TestOnlyRecentHasColors(t *testing.T) {
 	for _, format := range []string{conf.FORMAT_ALL, conf.FORMAT_BASH_HISTORY, conf.FORMAT_COMMAND_LINE, conf.FORMAT_EXPORT,
 		conf.FORMAT_JSON, conf.FORMAT_LOG, conf.FORMAT_ROWS, conf.FORMAT_TIMESTAMP} {
 		var out bytes.Buffer
 		r := ForQuery(&out, conf.QueryParams{Format: format, Color: true})
-		r.AddRow(8, "user", "host", "ls", "123", "/home", "", time.Now())
+		r.AddRow(8, "user", "host", "ls", "123", "/home", "1", time.Now())
 		r.End()
 		if strings.Contains(out.String(), "\x1b") {
 			t.Errorf("%s should have no colors, got %q", format, out.String())

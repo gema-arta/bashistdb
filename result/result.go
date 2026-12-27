@@ -50,6 +50,7 @@ const EXPORT_VERSION = 1
 
 // These switch the color of a terminal.
 const (
+	red     = "\x1b[31m"
 	yellow  = "\x1b[33m"
 	noColor = "\x1b[0m"
 )
@@ -146,6 +147,12 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir, exitcode
 		}
 		last := strings.LastIndexByte(command, '\n') + 1
 		f = fmt.Sprintf(FORMAT_RECENT_S, command[:last], command[last:], at)
+		if exitcode != "" {
+			if r.color && exitcode != "0" {
+				exitcode = red + exitcode + noColor
+			}
+			f += " exit " + exitcode
+		}
 	case conf.FORMAT_COMMAND_LINE:
 		fallthrough
 	default:
