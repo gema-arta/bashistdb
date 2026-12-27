@@ -17,7 +17,10 @@
 
 package configuration
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseRange(t *testing.T) {
 
@@ -73,4 +76,18 @@ func compareIntSlice(x, y []int) bool {
 		}
 	}
 	return true
+}
+
+func TestParseRangeRefusesTooManyRows(t *testing.T) {
+	for _, arg := range []string{"1-1000001", "100-1000000000", "9000000000000000000-1", "1-600000,2000000-2600000"} {
+		if rows, err := parseRange(arg); err == nil || !strings.Contains(err.Error(), "1000000 rows") {
+			t.Errorf("%s: it should be refused before it takes memory, got %d rows, %v", arg, len(rows), err)
+		}
+	}
+	if rows, err := parseRange("5,1-1000000,7"); err == nil {
+		t.Errorf("2 more than the limit should be refused, got %d rows", len(rows))
+	}
+	if rows, err := parseRange("1000000-1"); err != nil || len(rows) != 1000000 || rows[0] != 1 {
+		t.Errorf("a million rows should be fine, got %d, %v", len(rows), err)
+	}
 }

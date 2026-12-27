@@ -19,7 +19,8 @@ package configuration
 
 import (
 	"errors"
-	"sort"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,12 @@ var (
 	rangeSingle = lazyregexp.New("^[0-9]+$")
 	rangeSpace  = lazyregexp.New("^[0-9]+-[0-9]+$")
 )
+
+// maxRows is how many rows a range may have. It takes memory for each of them,
+// and a digit too many would use up all there is.
+const maxRows = 1000000
+
+var errTooManyRows = fmt.Errorf("can not take more than %d rows at once", maxRows)
 
 // parseRange creates a sorted and uniqued []int by parsing arguments like:
 // 12,34-56,1023,80
@@ -56,6 +63,9 @@ func parseRange(arg string) ([]int, error) {
 			case b1 > b2:
 				b1, b2 = b2, b1
 			}
+			if b2-b1 >= maxRows-len(nums) {
+				return nil, errTooManyRows
+			}
 			for i := b1; i <= b2; i++ {
 				nums = append(nums, i)
 			}
@@ -69,14 +79,9 @@ func parseRange(arg string) ([]int, error) {
 			}
 		}
 	}
-	sort.Ints(nums)
-	seen := make(map[int]bool)
-	var out []int
-	for _, v := range nums {
-		if !seen[v] {
-			seen[v] = true
-			out = append(out, v)
-		}
+	if len(nums) > maxRows {
+		return nil, errTooManyRows
 	}
-	return out, nil
+	slices.Sort(nums)
+	return slices.Compact(nums), nil
 }
