@@ -16,7 +16,8 @@ func TestPackagesDoLittleAtStart(t *testing.T) {
 		t.Skip("the limit is for Linux; other systems allocate more to read the settings")
 	}
 	cmd := exec.Command(os.Args[0], "-V")
-	cmd.Env = append(os.Environ(), "TEST_BASHISTDB=1", "HOME="+t.TempDir(), "GODEBUG=inittrace=1")
+	// Not the environment of the test: Go allocates more to read a larger one.
+	cmd.Env = []string{"TEST_BASHISTDB=1", "USER=test", "HOME=" + t.TempDir(), "GODEBUG=inittrace=1"}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
