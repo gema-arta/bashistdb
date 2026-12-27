@@ -64,7 +64,7 @@ func TestPromptCommandStaysValid(t *testing.T) {
 			t.Errorf("PROMPT_COMMAND %q should stay valid with our command added: %v\n%s", existing, err, out)
 			continue
 		}
-		if got := string(out); !strings.HasPrefix(got, existing) || !strings.Contains(got, "BASHISTDB_PID=$$") {
+		if got := string(out); !strings.HasPrefix(got, existing) || !strings.Contains(got, "BASHISTDB_PID=") {
 			t.Errorf("PROMPT_COMMAND should hold %q and our command, got %q", existing, got)
 		}
 	}
@@ -179,11 +179,12 @@ func TestPromptCommandTellsWhereTheCommandRan(t *testing.T) {
 
 	const script = `
 history() { echo "$CMD"; }
-bashistdb() { echo "$CMD: ${BASHISTDB_CWD##*/}"; }
+bashistdb() { echo "$CMD: ${BASHISTDB_CWD##*/} ${BASHISTDB_PID:+pid}"; }
 PROMPT_COMMAND=
 . "$1"
 prompt() { CMD=$1; eval "$PROMPT_COMMAND"; sleep 0.1; }
 mkdir -p "$2/top/sub"; cd "$2/top"
+prompt old
 prompt first
 cd sub; prompt cd
 prompt second`
@@ -191,8 +192,9 @@ prompt second`
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if want := "first: top\ncd: top\nsecond: sub\n"; string(out) != want {
-		t.Errorf("each command should come with the directory where it ran.\nWanted: %q\nGot   : %q", want, out)
+	// The first prompt shows the last command of the history file, of another terminal.
+	if want := "old:  \nfirst: top pid\ncd: top pid\nsecond: sub pid\n"; string(out) != want {
+		t.Errorf("each command should come with the directory and the shell where it ran, if known.\nWanted: %q\nGot   : %q", want, out)
 	}
 }
 
