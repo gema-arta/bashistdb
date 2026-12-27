@@ -116,12 +116,12 @@ func TestRecentShowsHowTheCommandEnded(t *testing.T) {
 	pad, long := strings.Repeat(" ", 46), strings.Repeat("x", 60)
 	for _, test := range []struct{ command, exitcode, plain, colored string }{
 		{"make", "", "make" + pad + at, "make" + pad + atColored}, // Not known
-		{"make", "0", "make" + pad + at + " exit 0", "make" + pad + atColored + " exit 0"},
-		{"make", "2", "make" + pad + at + " exit 2", "\x1b[31mmake\x1b[0m" + pad + atColored + " exit \x1b[31m2\x1b[0m"},
-		{"мама", "130", "мама" + pad + at + " exit 130", "\x1b[31mмама\x1b[0m" + pad + atColored + " exit \x1b[31m130\x1b[0m"},
-		{long, "1", long + at + " exit 1", "\x1b[31m" + long + "\x1b[0m" + atColored + " exit \x1b[31m1\x1b[0m"},
-		{"if true\nmake", "1", "if true\nmake" + pad + at + " exit 1",
-			"\x1b[31mif true\nmake\x1b[0m" + pad + atColored + " exit \x1b[31m1\x1b[0m"},
+		{"make", "0", "make" + pad + at + " exit 0 ✅", "make" + pad + atColored + " exit 0 ✅"},
+		{"make", "2", "make" + pad + at + " exit 2 ❌", "\x1b[31mmake\x1b[0m" + pad + atColored + " exit \x1b[31m2\x1b[0m ❌"},
+		{"мама", "130", "мама" + pad + at + " exit 130 ❌", "\x1b[31mмама\x1b[0m" + pad + atColored + " exit \x1b[31m130\x1b[0m ❌"},
+		{long, "1", long + at + " exit 1 ❌", "\x1b[31m" + long + "\x1b[0m" + atColored + " exit \x1b[31m1\x1b[0m ❌"},
+		{"if true\nmake", "1", "if true\nmake" + pad + at + " exit 1 ❌",
+			"\x1b[31mif true\nmake\x1b[0m" + pad + atColored + " exit \x1b[31m1\x1b[0m ❌"},
 	} {
 		for color, want := range map[bool]string{false: test.plain, true: test.colored} {
 			var out bytes.Buffer

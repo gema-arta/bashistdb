@@ -148,6 +148,10 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir, exitcode
 		at := datetime.Format("2006-01-02 15:04:05")
 		last := command[strings.LastIndexByte(command, '\n')+1:]
 		fill := strings.Repeat(" ", max(0, recentWidth-utf8.RuneCountInString(last)))
+		mark := "✅"
+		if exitcode != "0" {
+			mark = "❌"
+		}
 		if r.color {
 			at = yellow + at + noColor
 			if exitcode != "" && exitcode != "0" {
@@ -156,7 +160,7 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir, exitcode
 		}
 		f = fmt.Sprintf(FORMAT_RECENT_S, command, fill, at)
 		if exitcode != "" {
-			f += " exit " + exitcode
+			f += " exit " + exitcode + " " + mark
 		}
 	case conf.FORMAT_COMMAND_LINE:
 		fallthrough

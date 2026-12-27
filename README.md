@@ -117,8 +117,8 @@ See when your last commands ran and how they ended. On a terminal the time is ye
 commands with an exit code other than 0 are red:
 
     $ bashistdb -lastk 2 -f recent
-    cd ~                                               # rtime@ 2026-01-10 12:00:00 exit 0
-    ls missing                                         # rtime@ 2026-01-10 12:00:05 exit 2
+    cd ~                                               # rtime@ 2026-01-10 12:00:00 exit 0 ✅
+    ls missing                                         # rtime@ 2026-01-10 12:00:05 exit 2 ❌
 
 The exit code comes from the prompt. It is not known for commands that you import with
 `history` or that ran before bashistdb recorded it.
