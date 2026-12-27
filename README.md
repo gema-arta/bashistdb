@@ -94,6 +94,11 @@ database on purpose, give it back with `chmod`.
 
 In local mode your history is stored on your computer.
 
+If several computers share the folder of the database, e.g. over NFS, bashistdb uses a
+slower way to write that does not damage it as long as the file locks of that folder
+work. They do not always, and between Windows and WSL a command may get lost if both
+write at the same moment. Server - client mode is the safer way to share a history.
+
 Import your current history, in a terminal that you opened after `bashistdb -init`:
 older ones do not know when their commands ran. You can import it as many times as you
 want. It is very fast and only new lines will be added.

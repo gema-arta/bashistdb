@@ -39,6 +39,7 @@ import (
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/internal/lazyregexp"
+	"github.com/andmarios/bashistdb/internal/netfs"
 	"github.com/mattn/go-sqlite3"
 )
 
@@ -79,13 +80,16 @@ func sqliteDSN(path string) string {
 	return fmt.Sprintf("%s%s_busy_timeout=%d&_secure_delete=on", path, sep, busyTimeout.Milliseconds())
 }
 
-// useWAL switches the database to write-ahead logging, which the file then
-// remembers. SQLite ignores the busy timeout for the switch and fails at once
-// if another process has the database open, so the waiting happens here.
-func useWAL(db *sql.DB) error {
+// onNetwork tells whether a file is on a network file system. Tests replace it.
+var onNetwork = netfs.Remote
+
+// setJournal chooses how SQLite protects the database while it writes, which the
+// file then remembers. SQLite ignores the busy timeout for the switch and fails
+// at once if another process has the database open, so the waiting happens here.
+func setJournal(db *sql.DB, mode string) error {
 	deadline := time.Now().Add(busyTimeout)
 	for {
-		_, err := db.Exec(`PRAGMA journal_mode=WAL`)
+		_, err := db.Exec(`PRAGMA journal_mode=` + mode)
 		var driverErr sqlite3.Error
 		if !errors.As(err, &driverErr) || driverErr.Code != sqlite3.ErrBusy || time.Now().After(deadline) {
 			return err
@@ -143,8 +147,8 @@ func open(path string) (Database, error) {
 		return Database{}, err
 	}
 	// SQLite3 provides concurrency in the library level, thus we don't
-	// need to implement locking. WAL mode and busy_timeout help concurrent
-	// shells and server handlers avoid SQLITE_BUSY errors.
+	// need to implement locking. The busy timeout and, where it works, WAL mode
+	// help concurrent shells and server handlers avoid SQLITE_BUSY errors.
 	db, err := sql.Open("sqlite3", sqliteDSN(path))
 	if err != nil {
 		return Database{}, err
@@ -195,7 +199,18 @@ func prepare(db *sql.DB, uri bool) error {
 			conf.Log.Printf("Other users could access %s. From now on only you can.", file)
 		}
 	}
-	if err := useWAL(db); err != nil {
+	// With write-ahead logging readers and writers do not wait for each other.
+	// They share memory for that, which two computers can not do; they would
+	// damage the database: https://www.sqlite.org/wal.html. A file on a network
+	// file system is a local one to the computer that shares it. So that the two
+	// do not keep switching, only new and upgraded databases get the logging.
+	var err error
+	if file != "" && onNetwork(file) {
+		err = setJournal(db, "DELETE")
+	} else if isNew || isOld {
+		err = setJournal(db, "WAL")
+	}
+	if err != nil {
 		return err
 	}
 	if isNew {

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
+	"github.com/andmarios/bashistdb/internal/netfs"
 )
 
 func TestNew(t *testing.T) {
@@ -577,5 +578,58 @@ alice host1 123 %2Fhome%2Falice 2015-10-12T12:00:05+0000 echo exported
 		if string(got) != want {
 			t.Errorf("%s: wanted %q, got %q", user, want, got)
 		}
+	}
+}
+
+func journalMode(t *testing.T, db Database) string {
+	t.Helper()
+	var mode string
+	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	return mode
+}
+
+// With write-ahead logging, two computers that write to the same database would damage it.
+func TestNoWALOnNetworkFileSystems(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.sqlite3")
+	local, err := NewWithPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addHistory(t, local, "host", "  1  2026-01-10T12:00:00+0000 make\n")
+	if got := journalMode(t, local); got != "wal" {
+		t.Errorf("a local database should use wal, got %s", got)
+	}
+
+	t.Cleanup(func() { onNetwork = netfs.Remote })
+	onNetwork = func(file string) bool { return filepath.Base(file) == "shared.sqlite3" }
+	go func() { // The mode can not change as long as somebody uses the database.
+		time.Sleep(200 * time.Millisecond)
+		_ = local.Close()
+	}()
+	for _, path := range []string{path, filepath.Join(t.TempDir(), "shared.sqlite3")} {
+		db, err := NewWithPath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := journalMode(t, db); got != "delete" {
+			t.Errorf("a database on a network file system should not use wal, got %s", got)
+		}
+		addHistory(t, db, "host", "  1  2026-01-10T12:00:00+0000 make\n  2  2026-01-10T12:00:01+0000 ls\n")
+		expectQuery(t, db, "the commands should be there", conf.QueryParams{Type: conf.QUERY, Command: "%%", Format: conf.FORMAT_LOG},
+			"2026-01-10T12:00:00+0000 user@host [] make\n2026-01-10T12:00:01+0000 user@host [] ls")
+		_ = db.Close()
+	}
+
+	// To the computer that shares the folder, the same file is a local one.
+	onNetwork = func(string) bool { return false }
+	db, err := NewWithPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if got := journalMode(t, db); got != "delete" {
+		t.Errorf("the database should stay as others need it, got %s", got)
 	}
 }
