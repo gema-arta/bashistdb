@@ -85,6 +85,11 @@ func TestScoreTokenAgainstWordRanking(t *testing.T) {
 	}
 }
 
+// matchOne returns the score of a single target and whether it matches.
+func matchOne(pattern, target string) (int, bool) {
+	return newScorer(pattern).score(target)
+}
+
 func TestScore(t *testing.T) {
 	tests := []struct {
 		pattern, target string
@@ -103,22 +108,22 @@ func TestScore(t *testing.T) {
 		{"привте", "echo привет мир", true},          // Cyrillic typo tolerance
 	}
 	for _, tt := range tests {
-		score, matched := Score(tt.pattern, tt.target)
+		score, matched := matchOne(tt.pattern, tt.target)
 		if matched != tt.wantMatch {
-			t.Errorf("Score(%q, %q) matched=%v, want %v (score=%d)", tt.pattern, tt.target, matched, tt.wantMatch, score)
+			t.Errorf("matchOne(%q, %q) matched=%v, want %v (score=%d)", tt.pattern, tt.target, matched, tt.wantMatch, score)
 		}
 	}
 }
 
 func TestScoreMultiToken(t *testing.T) {
 	// "git OPS" should match commands that contain both git and OPS as words
-	_, ok := Score("git OPS", `git commit -am "[OPS-2453] Add publish action"`)
+	_, ok := matchOne("git OPS", `git commit -am "[OPS-2453] Add publish action"`)
 	if !ok {
 		t.Error("'git OPS' should match git commit with OPS ticket")
 	}
 
 	// "git OPS" should NOT match things with scattered o-p-s characters
-	_, ok = Score("git OPS", "git checkout public-master")
+	_, ok = matchOne("git OPS", "git checkout public-master")
 	if ok {
 		t.Error("'git OPS' should NOT match 'git checkout public-master'")
 	}
@@ -192,7 +197,7 @@ func TestRankScoresEachTargetOnItsOwn(t *testing.T) {
 	for _, pattern := range []string{"git", "gti comit", "git git", "commit GIT", "prod kubeclt", "zz", ""} {
 		var want []Match
 		for i, target := range targets {
-			if score, ok := Score(pattern, target); ok {
+			if score, ok := matchOne(pattern, target); ok {
 				want = append(want, Match{Score: score, Index: i})
 			}
 		}

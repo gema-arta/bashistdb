@@ -232,15 +232,9 @@ func (s scorer) scoreWord(i int, word string) int {
 	return score
 }
 
-// Score evaluates how well a multi-word search pattern matches a target string.
-// Every whitespace-separated token in the pattern must match a word in the target
-// for the overall match to succeed. Returns the total score and whether all tokens matched.
-func Score(pattern, target string) (int, bool) {
-	return newScorer(pattern).score(target)
-}
-
 // Rank scores every target string against the pattern and returns matches sorted
 // by score in descending order. Non-matching targets are excluded from results.
+// Every whitespace-separated token of the pattern has to match a word of the target.
 // Targets with equal scores keep their order.
 func Rank(pattern string, targets []string) []Match {
 	var matches []Match
