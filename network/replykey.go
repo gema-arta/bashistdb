@@ -23,9 +23,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/gob"
+	"errors"
+	"fmt"
+	"os"
 	"runtime/debug"
 
 	"golang.org/x/crypto/nacl/secretbox"
+
+	conf "github.com/andmarios/bashistdb/configuration"
 )
 
 // Deriving a key from the passphrase is slow on purpose, so that nobody can try
@@ -36,6 +41,11 @@ import (
 //
 // Older clients send no such key and older servers ignore it. In both cases the
 // reply is encrypted with the passphrase, like the request.
+//
+// Such a reply does not tell which request it belongs to. Somebody could have
+// recorded it to send it again, and the client would believe that its commands
+// arrived. So once a server has used the key of a request, the client leaves a
+// mark and takes nothing less from that server.
 
 const (
 	replyKeySize = 32
@@ -56,11 +66,31 @@ func encryptReply(m Message, key []byte) ([]byte, error) {
 	return seal(m, key)
 }
 
+// markSealed remembers that the server uses the keys of requests.
+func markSealed() {
+	f, err := os.OpenFile(conf.Sealed, os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		conf.Log.Info.Println("Could not remember that the server protects its replies:", err)
+		return
+	}
+	_ = f.Close()
+}
+
+// markedSealed tells whether the server used the key of a request before.
+func markedSealed() bool {
+	_, err := os.Stat(conf.Sealed)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // decryptReply is the reverse of encryptReply.
 func decryptReply(ctx context.Context, encrypted, key []byte) (Message, error) {
 	if m, ok, err := unseal(encrypted, key); ok {
 		m.sealed = true
 		return m, err
+	}
+	if markedSealed() {
+		return Message{}, fmt.Errorf("refused a reply that was not made for this request; somebody may have recorded it "+
+			"before the server was upgraded. If the server is back at an older version, delete %s", conf.Sealed)
 	}
 	return decrypt(ctx, encrypted)
 }

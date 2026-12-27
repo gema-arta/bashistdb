@@ -353,8 +353,9 @@ func TestIdentityWithoutUnixVariables(t *testing.T) {
 	}
 }
 
-// Commands kept for one server must not end up at another.
-func TestEachServerHasItsOwnOutbox(t *testing.T) {
+// Commands kept for one server must not end up at another, and one server may be
+// upgraded while another is not.
+func TestEachServerHasItsOwnFiles(t *testing.T) {
 	seen := make(map[string]string)
 	for _, server := range []string{"10.0.0.1", "10.0.0.2", "::1"} {
 		resetFlags("cmd", "-r", server)
@@ -364,10 +365,12 @@ func TestEachServerHasItsOwnOutbox(t *testing.T) {
 		if name := filepath.Base(Outbox); !strings.HasPrefix(name, ".bashistdb.outbox-") || strings.ContainsAny(name, ":[]") {
 			t.Errorf("%q does not make a good file name", name)
 		}
-		if other, ok := seen[Outbox]; ok {
-			t.Errorf("%s and %s share the outbox %s", server, other, Outbox)
+		for _, name := range []string{Outbox, Sealed} {
+			if other, ok := seen[name]; ok {
+				t.Errorf("%s and %s share the file %q", server, other, name)
+			}
+			seen[name] = server
 		}
-		seen[Outbox] = server
 	}
 }
 

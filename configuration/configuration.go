@@ -481,6 +481,7 @@ func parse() error {
 		Address = net.JoinHostPort(strings.Trim(remote, "[]"), port)
 		// One for each server, or else commands could end up at the wrong one.
 		Outbox = HomeDir() + "/.bashistdb.outbox-" + url.QueryEscape(Address) + ".sqlite3"
+		Sealed = HomeDir() + "/.bashistdb.sealed-" + url.QueryEscape(Address)
 	default:
 		Mode = MODE_LOCAL
 	}

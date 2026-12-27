@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/gob"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -168,5 +170,36 @@ func TestClientRefusesItsOwnRequestAsReply(t *testing.T) {
 	reply, err := exchange(Message{Type: HISTORY, Payload: []byte("  1  2026-01-10T12:00:00+0000 ls\n")})
 	if err == nil || !strings.Contains(err.Error(), "not a reply") {
 		t.Errorf("the client should refuse it, got %q, %v", reply.Payload, err)
+	}
+}
+
+// Somebody may have recorded what the server sent before its upgrade. Sent again,
+// it would make the client believe that its commands arrived.
+func TestClientRefusesRepliesFromBeforeTheUpgrade(t *testing.T) {
+	setServerDB(t)
+	before := conf.Sealed
+	t.Cleanup(func() { conf.Sealed = before })
+	conf.Sealed = filepath.Join(t.TempDir(), "sealed")
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+
+	startOlderServer(t)
+	if err := importHistory(t, "  1  2026-01-10T12:00:00+0000 ls\n", "/"); err != nil {
+		t.Errorf("a server that was not upgraded yet should do, got %v", err)
+	}
+	startServer(t)
+	if err := importHistory(t, "  2  2026-01-10T12:00:01+0000 make\n", "/"); err != nil {
+		t.Fatal(err)
+	}
+
+	startOlderServer(t) // Its replies look like the recorded ones.
+	err := importHistory(t, "  3  2026-01-10T12:00:02+0000 precious\n", "/")
+	if err == nil || !strings.Contains(err.Error(), conf.Sealed) || !strings.Contains(err.Error(), conf.Outbox) {
+		t.Errorf("the client should refuse the reply, keep the command and name both files, got %v", err)
+	}
+	if err := os.Remove(conf.Sealed); err != nil {
+		t.Fatal(err)
+	}
+	if err := importHistory(t, "  4  2026-01-10T12:00:03+0000 id\n", "/"); err != nil {
+		t.Errorf("without the mark an older server should do again, got %v", err)
 	}
 }

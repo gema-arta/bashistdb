@@ -31,6 +31,7 @@ var (
 	Address   string      // Address is the remote server's address for client mode or server's address for server mode
 	Database  string      // Database is the filename of the sqlite database
 	Outbox    string      // Outbox is the filename of the database with commands yet to reach the server in client mode
+	Sealed    string      // Sealed is the filename of the mark that the server encrypts replies with the key of the request
 	Key       []byte      // Key it the user passphrase to generate keys for net comms
 	User      string      // User is the username detected or explicitly set
 	Error     error       // Will contain an error message if configuration setup failed

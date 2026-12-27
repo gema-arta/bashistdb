@@ -192,6 +192,10 @@ requests from before it had this protection, or from another server with the sam
 passphrase, and can not tell if somebody held back a request to deliver it later. Set a new
 passphrase after you upgrade the server, and use one passphrase for each server.
 
+Older servers have no such protection for their replies. Once a server has it, the
+client leaves a mark, `~/.bashistdb.sealed-SERVER`, and refuses replies without it from
+that server. If you ever go back to an older version of the server, delete the mark.
+
 1: By default the server listens on all network interfaces. `-listen ADDRESS`
 keeps it to one address, for example `-listen 127.0.0.1`. The address can also
 come from the BASHISTDB_LISTEN environment variable or the configuration file.
