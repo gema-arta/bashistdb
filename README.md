@@ -1,6 +1,9 @@
 bashistdb
 =========
 
+This is a modified version of [bashistdb](https://github.com/andmarios/bashistdb) by
+Marios Andreopoulos, changed in December 2026. `git log 44c10af..` lists the changes.
+
 Introduction
 -----------
 
@@ -28,7 +31,9 @@ Running
 
 Install bashistdb (you need Go and a C compiler, SQLite is built in):
 
-    $ go install -ldflags='-s -w' github.com/andmarios/bashistdb@latest
+    $ git clone https://github.com/gema-arta/bashistdb.git
+    $ cd bashistdb
+    $ go install -ldflags='-s -w' .
 
 To build from source with version information from git tags:
 
@@ -40,7 +45,7 @@ To build from source with version information from git tags:
 
 If you are on a hardened machine, you may need instead:
 
-    $ go install -ldflags '-s -w -extldflags=-fno-PIC' github.com/andmarios/bashistdb@latest
+    $ go install -ldflags '-s -w -extldflags=-fno-PIC' .
 
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
@@ -74,9 +79,9 @@ Add to your ~/.bashrc (safe to source multiple times):
     [[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'"${PROMPT_COMMAND}"
     fi
 
-Add distinct timestamps to your current bash_history:
+Add distinct timestamps to your current bash_history, in the folder of the source:
 
-    $ go install github.com/andmarios/bashistdb/tools/addTimestamp2Hist@latest
+    $ go install ./tools/addTimestamp2Hist
     $ addTimestamp2Hist -since 24 -write
 
 This will create timestamps for your current commands that span equally accross
@@ -243,7 +248,7 @@ won't be able to bruteforce your password. A light use bashistdb thus will use a
 of RAM. The server works on up to four messages at a time, so when many of them overlap it
 may use about 300MiB.
 
-You can use the lowmem build tag (`go install -tags lowmem github.com/andmarios/bashistdb@latest`)
+You can use the lowmem build tag (`go install -tags lowmem .`)
 to get a version of bashistdb that works on one message at a time and frees memory
 agressively, thus usually staying below 20MiB of RAM and occasionally rising shortly to
 about 45. Large imports need more in both versions. Performance wise this is sub-optimal but
@@ -265,7 +270,7 @@ Binaries are published as GitHub Release assets.
 
 A Docker image is published to GHCR on each tagged release:
 
-    $ docker pull ghcr.io/andmarios/bashistdb:latest
+    $ docker pull ghcr.io/gema-arta/bashistdb:latest
 
 Run the server with a persistent volume:
 
@@ -273,7 +278,7 @@ Run the server with a persistent volume:
         -p 25625:25625 \
         -v bashistdb-data:/data \
         -e BASHISTDB_KEY=your_passphrase \
-        ghcr.io/andmarios/bashistdb:latest
+        ghcr.io/gema-arta/bashistdb:latest
 
 The image runs in server mode by default, uses `/data` as the database directory,
 and exposes port `25625`. It runs as user 65532; if you mount a directory of the host at

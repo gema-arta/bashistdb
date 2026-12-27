@@ -11,6 +11,9 @@ Introduction
 
 Bashistdb stands for Bash History Database.
 
+This is a modified version of https://github.com/andmarios/bashistdb by Marios
+Andreopoulos, changed in December 2026.
+
 Bashistdb stores bash history into a sqlite database.
 It can either be run as standalone, or it can be run in server-client mode,
 where many clients can store their history into a single database over the
@@ -32,14 +35,16 @@ Running
 
 Install bashistdb (you need Go and a C compiler, SQLite is built in):
 
-	$ go install -ldflags='-s -w' github.com/andmarios/bashistdb@latest
+	$ git clone https://github.com/gema-arta/bashistdb.git
+	$ cd bashistdb
+	$ go install -ldflags='-s -w' .
 
 -s -w leaves out what only debuggers need, 40% of the program. Do not pack it with
 upx: it would take 30ms to start instead of 2ms, after each of your commands.
 
 If you are on a hardened machine, you may need instead:
 
-	$ go install -ldflags '-s -w -extldflags=-fno-PIC' github.com/andmarios/bashistdb@latest
+	$ go install -ldflags '-s -w -extldflags=-fno-PIC' .
 
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
@@ -73,9 +78,9 @@ Add to your ~/.bashrc (safe to source multiple times):
 	[[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'"${PROMPT_COMMAND}"
 	fi
 
-Add distinct timestamps to your current bash_history:
+Add distinct timestamps to your current bash_history, in the folder of the source:
 
-	$ go install github.com/andmarios/bashistdb/tools/addTimestamp2Hist@latest
+	$ go install ./tools/addTimestamp2Hist
 	$ addTimestamp2Hist -since 24 -write
 
 This will create timestamps for your current commands that span equally accross
