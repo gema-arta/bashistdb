@@ -239,9 +239,11 @@ bashistdb() { cat >/dev/null; }
 PROMPT_COMMAND=
 . "$1"
 PROMPT_COMMAND="$PROMPT_COMMAND"$'\n''echo $?'
-for code in 0 1 130 0; do (exit $code); eval "$PROMPT_COMMAND"; done`
+trap 'echo trapped' ERR
+set -e
+for code in 0 1 130 0; do (exit $code) && :; eval "$PROMPT_COMMAND"; done`
 	out, err := exec.Command(bash, "--norc", "-c", script, "bash", bashrc).CombinedOutput()
 	if want := "0\n1\n130\n0\n"; err != nil || string(out) != want {
-		t.Errorf("what comes after us should see the exit code of the command.\nWanted: %q\nGot   : %q, %v", want, out, err)
+		t.Errorf("what comes after us should see the exit code of the command, and nobody a new failure.\nWanted: %q\nGot   : %q, %v", want, out, err)
 	}
 }

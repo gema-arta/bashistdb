@@ -39,7 +39,7 @@ if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
     export PROMPT_COMMAND="${PROMPT_COMMAND}"'BASHISTDB_RC=$? BASHISTDB_CMD=$(history 1)
 [[ $BASHISTDB_CMD == "${BASHISTDB_SENT-}" ]] || (printf "%s\n" "$BASHISTDB_CMD" | BASHISTDB_PID=${BASHISTDB_SENT+$$} BASHISTDB_CWD=${BASHISTDB_LASTDIR-} bashistdb 2>/dev/null &)
 BASHISTDB_SENT=$BASHISTDB_CMD BASHISTDB_LASTDIR=$PWD
-[[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC)'
+[[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'
 fi
 `
 
