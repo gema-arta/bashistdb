@@ -29,7 +29,10 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/fuzzy"
@@ -67,26 +70,89 @@ func (e entry) addTo(res *result.Result) {
 	res.AddRow(e.row, e.user, e.host, e.command, e.shellpid, e.workdir, e.exitcode, e.t)
 }
 
-// sessionWorkdirFilter returns SQL clause fragments and args for session/workdir filtering.
-func sessionWorkdirFilter(qp conf.QueryParams) (clause string, args []interface{}) {
+// like returns the condition that a column matches a LIKE pattern, and its
+// argument. LIKE ignores the case of ASCII letters only, so a pattern with other
+// letters becomes one for GLOB. If escape is set, a backslash escapes wildcards.
+func like(column, pattern string, escape bool) (condition, arg string) {
+	if glob, ok := likeToGlob(pattern, escape); ok {
+		return column + ` GLOB ?`, glob
+	}
+	if escape {
+		return column + ` LIKE ? ESCAPE '\'`, pattern
+	}
+	return column + ` LIKE ?`, pattern
+}
+
+// likeToGlob turns a LIKE pattern into one for GLOB. GLOB does not ignore case
+// but has sets of characters, thus each letter becomes the set of its forms.
+// It returns false if LIKE would do, which is faster.
+func likeToGlob(pattern string, escape bool) (glob string, needed bool) {
+	if !utf8.ValidString(pattern) {
+		return "", false
+	}
+	var b strings.Builder
+	escaped := false
+	for _, c := range pattern {
+		if escape && !escaped && c == '\\' {
+			escaped = true
+			continue
+		}
+		form := unicode.SimpleFold(c) // The next one, the last leads back to c.
+		switch {
+		case !escaped && c == '%':
+			b.WriteByte('*')
+		case !escaped && c == '_':
+			b.WriteByte('?')
+		case form != c, c == '*', c == '?', c == '[':
+			b.WriteByte('[')
+			b.WriteRune(c)
+			for ; form != c; form = unicode.SimpleFold(form) {
+				b.WriteRune(form)
+				needed = needed || c > unicode.MaxASCII
+			}
+			b.WriteByte(']')
+		default:
+			b.WriteRune(c)
+		}
+		escaped = false
+	}
+	if escaped {
+		b.WriteByte('[') // Matches nothing, as a backslash at the end of a LIKE pattern.
+	}
+	return b.String(), needed
+}
+
+// searchFilter returns the condition for the user, the host, the session and
+// the working directory of a query, and its arguments.
+func searchFilter(qp conf.QueryParams) (condition string, args []interface{}) {
+	user, userArg := like("user", qp.User, false)
+	host, hostArg := like("host", qp.Host, false)
+	condition, args = user+" AND "+host, []interface{}{userArg, hostArg}
 	if qp.Session != "" {
-		clause += " AND shellpid = ?"
+		condition += " AND shellpid = ?"
 		args = append(args, qp.Session)
 	}
 	if qp.Workdir != "" {
-		clause += ` AND workdir LIKE ? ESCAPE '\'`
-		args = append(args, qp.Workdir)
+		workdir, workdirArg := like("workdir", qp.Workdir, true)
+		condition += " AND " + workdir
+		args = append(args, workdirArg)
 	}
-	return
+	return condition, args
+}
+
+// commandFilter is a searchFilter that includes the command.
+func commandFilter(qp conf.QueryParams) (condition string, args []interface{}) {
+	condition, args = searchFilter(qp)
+	command, commandArg := like("command", qp.Command, true)
+	return condition + " AND " + command, append(args, commandArg)
 }
 
 // TopK returns the k most frequent command lines in history
 func (d Database) TopK(out result.Writer, qp conf.QueryParams) error {
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
+	filter, args := commandFilter(qp)
 	args = append(args, qp.Kappa)
 	rows, err := d.Query(`SELECT command, count(*) as count FROM history
-                               WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
+                               WHERE `+filter+`
                                GROUP BY command ORDER BY count DESC LIMIT ?`,
 		args...)
 	if err != nil {
@@ -112,9 +178,8 @@ func (d Database) TopK(out result.Writer, qp conf.QueryParams) error {
 
 // LastK returns the k most recent command lines in history
 func (d Database) LastK(out result.Writer, qp conf.QueryParams) error {
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	baseArgs := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
-	args := append(baseArgs, qp.Kappa)
+	filter, args := commandFilter(qp)
+	args = append(args, qp.Kappa)
 
 	var rows *sql.Rows
 	var err error
@@ -124,7 +189,7 @@ func (d Database) LastK(out result.Writer, qp conf.QueryParams) error {
 		// command is represented by its most recent execution.
 		rows, err = d.Query(`SELECT `+historyColumns+` FROM
                                       (SELECT `+historyColumns+` FROM history
-                                         WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
+                                         WHERE `+filter+`
                                          GROUP BY command HAVING datetime = MAX(datetime)
                                          ORDER BY datetime DESC, rowid DESC LIMIT ?)
                                       ORDER BY datetime ASC, rowid ASC`,
@@ -134,7 +199,7 @@ func (d Database) LastK(out result.Writer, qp conf.QueryParams) error {
 		// within a second in execution order.
 		rows, err = d.Query(`SELECT `+historyColumns+` FROM
                                       (SELECT `+historyColumns+` FROM history
-                                         WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause+`
+                                         WHERE `+filter+`
                                          ORDER BY datetime DESC, rowid DESC LIMIT ?)
                                    ORDER BY datetime ASC, rowid ASC`,
 			args...)
@@ -201,7 +266,8 @@ func (d Database) DefaultQuery(out result.Writer, qp conf.QueryParams) error {
 	if qp.Regex {
 		return d.regexQuery(out, qp)
 	}
-	rows, err := d.queryHistory(historyColumns, `AND command LIKE ? ESCAPE '\'`, []interface{}{qp.Command}, qp)
+	filter, args := commandFilter(qp)
+	rows, err := d.queryHistory(historyColumns, filter, args, qp.Unique)
 	if err != nil {
 		return err
 	}
@@ -229,7 +295,8 @@ func (d Database) regexQuery(out result.Writer, qp conf.QueryParams) error {
 	if err != nil {
 		return err
 	}
-	rows, err := d.queryHistory(`rowid, command`, ``, nil, qp)
+	filter, args := searchFilter(qp)
+	rows, err := d.queryHistory(`rowid, command`, filter, args, qp.Unique)
 	if err != nil {
 		return err
 	}
@@ -258,20 +325,16 @@ func (d Database) regexQuery(out result.Writer, qp conf.QueryParams) error {
 	return nil
 }
 
-// queryHistory queries history within the search criteria, in chronological
-// order. The criterion for the command is up to the caller.
-func (d Database) queryHistory(columns, commandClause string, commandArgs []interface{}, qp conf.QueryParams) (*sql.Rows, error) {
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	args := append([]interface{}{qp.User, qp.Host}, commandArgs...)
-	args = append(args, filterArgs...)
-	unique := ""
-	if qp.Unique {
+// queryHistory queries the history that a filter lets through, in chronological order.
+func (d Database) queryHistory(columns, filter string, args []interface{}, unique bool) (*sql.Rows, error) {
+	group := ""
+	if unique {
 		// Each command by its most recent execution (SQLite's MAX() rule, see LastK).
-		unique = `GROUP BY command HAVING datetime = MAX(datetime)`
+		group = `GROUP BY command HAVING datetime = MAX(datetime)`
 	}
 	return d.Query(`SELECT `+columns+` FROM history
-                                        WHERE user LIKE ? AND host LIKE ? `+commandClause+filterClause+`
-                                        `+unique+` ORDER BY datetime ASC, rowid ASC`,
+                                        WHERE `+filter+`
+                                        `+group+` ORDER BY datetime ASC, rowid ASC`,
 		args...)
 }
 
@@ -313,11 +376,10 @@ func (d Database) WriteQuery(out result.Writer, p conf.QueryParams) error {
 
 // Users returns unique user@host pairs from the database.
 func (d Database) Users(out result.Writer, qp conf.QueryParams) error {
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	args := append([]interface{}{qp.User, qp.Host, qp.Command}, filterArgs...)
+	filter, args := commandFilter(qp)
 	_, _ = out.WriteString("Unique user-hosts pairs:")
 	rows, err := d.Query(`SELECT distinct(user), host FROM history
-                               WHERE user LIKE ? AND host LIKE ? AND command LIKE ? ESCAPE '\'`+filterClause,
+                               WHERE `+filter,
 		args...)
 	if err != nil {
 		return err
@@ -547,22 +609,24 @@ func (d Database) ContentQuery(out result.Writer, qp conf.QueryParams) error {
 // reads as little as possible of it.
 func (d Database) contentGroups(qp conf.QueryParams) ([][]int, error) {
 	var regex *regexp.Regexp
-	match, args := `command LIKE ? ESCAPE '\', ''`, []interface{}{qp.Command}
+	filter, args := searchFilter(qp)
+	var match string
 	if qp.Regex { // Using Go's regexp library. Check DefaultQuery() for more info.
 		var err error
 		if regex, err = regexp.Compile(qp.Command); err != nil {
 			return nil, err
 		}
-		match, args = `0, command`, nil
+		match = `0, command`
+	} else {
+		command, commandArg := like("command", qp.Command, true)
+		match = command + `, ''`
+		args = append([]interface{}{commandArg}, args...)
 	}
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	args = append(args, qp.User, qp.Host)
-	args = append(args, filterArgs...)
 
 	// Timestamps have a second resolution; rowid keeps commands run within a
 	// second in execution order.
 	rows, err := d.Query(`SELECT rowid, `+match+` FROM history
-                                         WHERE user LIKE ? AND host LIKE ?`+filterClause+`
+                                         WHERE `+filter+`
                                          ORDER BY datetime ASC, rowid ASC`, args...)
 	if err != nil {
 		return nil, err
@@ -612,11 +676,9 @@ func (d Database) contentGroups(qp conf.QueryParams) ([][]int, error) {
 // ranked by match quality. It loads all candidate commands, scores them using
 // the fuzzy package, and returns the entries of the top matches.
 func (d Database) FuzzyQuery(out result.Writer, qp conf.QueryParams) error {
-	filterClause, filterArgs := sessionWorkdirFilter(qp)
-	args := append([]interface{}{qp.User, qp.Host}, filterArgs...)
-
+	filter, args := searchFilter(qp)
 	rows, err := d.Query(`SELECT rowid, command FROM history
-		WHERE user LIKE ? AND host LIKE ?`+filterClause+`
+		WHERE `+filter+`
 		ORDER BY datetime DESC, rowid DESC`, args...)
 	if err != nil {
 		return err

@@ -100,7 +100,7 @@ Check some stats:
 
 	$ bashistdb -v 1
 
-Perform a query:
+Perform a query; upper and lower case letters are the same:
 
 	$ bashistdb <SEARCH TERM>
 

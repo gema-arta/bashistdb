@@ -157,7 +157,8 @@ The query is run against the command lines only. Special flags exist for user
 and hostname search. SQLite wildcard operators are percent (%) instead of
 asterisk (*) and undercore (_) instead of question mark (?). You may use
 backslash (\) to escape. The query term always run with both a wildcard prefix
-and suffix. Think of it as grep. Options go before the query.
+and suffix. Think of it as grep. Upper and lower case letters are the same,
+except with -R. Options go before the query.
 
 Available options:
     -db FILE

@@ -1,8 +1,10 @@
 package database
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
+	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 )
@@ -81,4 +83,100 @@ func TestSearchesReturnWholeEntriesInOrder(t *testing.T) {
 		"2026-01-10T15:00:01+0300 user@two [] git pull\n2026-01-10T12:00:09+0000 user@one [] git push")
 	expectQuery(t, db, "no match should give no output",
 		conf.QueryParams{Type: conf.QUERY, Command: "^nothing$", Regex: true, Format: conf.FORMAT_LOG}, "")
+}
+
+// SQLite's LIKE knows the case of ASCII letters only.
+func TestSearchesIgnoreTheCaseOfAllLetters(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	words := []struct{ word, search string }{
+		{"Hello", "hELLO"},
+		{"Привет", "пРИВЕТ"},
+		{"Κόσμος", "κΌΣΜΟΣ"},
+		{"გამარჯობა", "ᲒᲐᲛᲐᲠᲯᲝᲑᲐ"},
+		{"Աշխարհ", "աՇԽԱՐՀ"},
+	}
+	for i, w := range words {
+		addRecord(t, db, w.word, w.word+"-1", "echo "+w.word, time.Date(2026, 1, 10, 12, 0, i, 0, time.UTC), "42", "/tmp/"+w.word, "")
+	}
+	for _, w := range words {
+		for name, qp := range map[string]conf.QueryParams{
+			"default":       {Type: conf.QUERY, Command: "%" + w.search + "%"},
+			"unique":        {Type: conf.QUERY, Command: "%" + w.search + "%", Unique: true},
+			"last":          {Type: conf.QUERY_LASTK, Command: "%" + w.search + "%", Kappa: 9},
+			"last, unique":  {Type: conf.QUERY_LASTK, Command: "%" + w.search + "%", Kappa: 9, Unique: true},
+			"top":           {Type: conf.QUERY_TOPK, Command: "%" + w.search + "%", Kappa: 9},
+			"users":         {Type: conf.QUERY_USERS, Command: "%" + w.search + "%"},
+			"content":       {Type: conf.QUERY_CONTENT, Command: "%" + w.search + "%"},
+			"user":          {Type: conf.QUERY, Command: "%", User: w.search},
+			"host":          {Type: conf.QUERY, Command: "%", Host: w.search + "-_"},
+			"folder":        {Type: conf.QUERY, Command: "%", Workdir: "%/" + w.search + "%"},
+			"user, regex":   {Type: conf.QUERY, Command: "^echo", Regex: true, User: w.search},
+			"user, fuzzy":   {Type: conf.QUERY_FUZZY, Command: "echo", User: w.search, Kappa: 9},
+			"user, content": {Type: conf.QUERY_CONTENT, Command: "%", User: w.search},
+		} {
+			if qp.User == "" {
+				qp.User = "%"
+			}
+			if qp.Host == "" {
+				qp.Host = "%"
+			}
+			got, err := db.RunQuery(qp)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for _, other := range words {
+				if found := strings.Contains(string(got), other.word); found != (other == w) {
+					t.Errorf("%s: searching for %s, found %s: %v", name, w.search, other.word, found)
+				}
+			}
+		}
+	}
+}
+
+// But for the case of letters, searches should find what LIKE finds. The
+// letter that is not ASCII is always in lower case here.
+func TestSearchesUnderstandPatternsAsLikeDoes(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	random := rand.New(rand.NewPCG(1, 2))
+	text := func(from string) string {
+		letters, b := []rune(from), strings.Builder{}
+		for range 1 + random.IntN(5) {
+			b.WriteRune(letters[random.IntN(len(letters))])
+		}
+		return b.String()
+	}
+	const special = `aAп%_\*?[]^-`
+	for i := range 500 {
+		s := text(special + "ппп")
+		addRecord(t, db, s, "host", s, time.Date(2026, 1, 10, 12, 0, i, 0, time.UTC), "", "", "")
+	}
+	matches := 0
+	for range 1500 {
+		pattern := text(special+"%%%___") + "п" + text(special+"%%%___")
+		for condition, qp := range map[string]conf.QueryParams{
+			`command LIKE ? ESCAPE '\'`: {Type: conf.QUERY, User: "%", Host: "%", Command: pattern},
+			`user LIKE ?`:               {Type: conf.QUERY, User: pattern, Host: "%", Command: "%"},
+		} {
+			var want string
+			if err := db.QueryRow(`SELECT coalesce(group_concat(line, char(10)), '') FROM
+				(SELECT rowid || ' ' || command AS line FROM history WHERE `+condition+` ORDER BY rowid)`, pattern).Scan(&want); err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.RunQuery(qp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != want {
+				t.Fatalf("%s with %q\nWanted: %q\nGot   : %q", condition, pattern, want, got)
+			}
+			if want != "" {
+				matches++
+			}
+		}
+	}
+	if matches < 500 {
+		t.Errorf("only %d of the patterns match anything, that is no test", matches)
+	}
 }
