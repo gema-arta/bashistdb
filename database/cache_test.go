@@ -73,7 +73,7 @@ func TestConnectionsDoNotKeepTheImportCache(t *testing.T) {
 	}
 
 	broken := io.MultiReader(strings.NewReader("  1  2026-01-10T12:00:01+0000 ls\n"), failingReader{})
-	if _, err := db.AddFromBuffer(bufio.NewReader(broken), "user", "host", "", ""); err == nil {
+	if _, err := db.AddFromBuffer(bufio.NewReader(broken), "user", "host", "", "", ""); err == nil {
 		t.Error("an import that can not be read to its end should fail")
 	}
 	if after := cacheSize(t, db); after != before {

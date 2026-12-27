@@ -39,7 +39,7 @@ const (
 	FORMAT_LOG_S          = "%s %s@%s [%s] %s"
 	FORMAT_JSON_S         = "" // We use encoding/json for JSON
 	FORMAT_EXPORT_S       = "%s %s %s %s %s %s"
-	FORMAT_EXPORT_ESC_S   = "%% %s %s %s %s %s %s" // All but the datetime are percent-encoded
+	FORMAT_EXPORT_ESC_S   = "%%%s %s %s %s %s %s %s" // All but the exit code and the datetime are percent-encoded
 	FORMAT_ROWS_S         = "%d"
 	FORMAT_RECENT_S       = "%s%-50s # rtime@ %s" // All lines but the last, the last line, the time
 )
@@ -97,7 +97,7 @@ type rowJSON struct {
 }
 
 // AddRow adds a query row to a Result struct. This function is not thread safe!
-func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, datetime time.Time) {
+func (r Result) AddRow(row int, user, host, command, shellpid, workdir, exitcode string, datetime time.Time) {
 	var f string
 
 	switch *r.written {
@@ -132,7 +132,7 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 		}
 		f = ""
 	case conf.FORMAT_EXPORT:
-		f = exportEntry(user, host, command, shellpid, workdir, datetime.Format(RFC3339alt))
+		f = exportEntry(user, host, command, shellpid, workdir, exitcode, datetime.Format(RFC3339alt))
 	case conf.FORMAT_ROWS:
 		f = fmt.Sprintf(FORMAT_ROWS_S, row)
 	case conf.FORMAT_RECENT:
@@ -161,12 +161,13 @@ var (
 //
 //	USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
 //
-// Commands of many lines and names with spaces do not fit in there. Such an
-// entry starts with a percent sign and has all its fields percent-encoded.
-func exportEntry(user, host, command, shellpid, workdir, datetime string) string {
-	if !plainName().MatchString(user) || !plainName().MatchString(host) || !plainPID().MatchString(shellpid) ||
+// Commands of many lines, names with spaces and exit codes do not fit in there.
+// Such an entry starts with a percent sign, followed by the exit code if it is
+// known, and has all its fields percent-encoded.
+func exportEntry(user, host, command, shellpid, workdir, exitcode, datetime string) string {
+	if exitcode != "" || !plainName().MatchString(user) || !plainName().MatchString(host) || !plainPID().MatchString(shellpid) ||
 		strings.Contains(command, "\n") || strings.HasPrefix(command, " ") {
-		return fmt.Sprintf(FORMAT_EXPORT_ESC_S, url.PathEscape(user), url.PathEscape(host),
+		return fmt.Sprintf(FORMAT_EXPORT_ESC_S, exitcode, url.PathEscape(user), url.PathEscape(host),
 			url.PathEscape(shellpid), url.PathEscape(workdir), datetime, url.PathEscape(command))
 	}
 	// Plain entries need something in place of empty fields.

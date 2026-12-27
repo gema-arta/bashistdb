@@ -106,7 +106,7 @@ func TestClientReportsServerError(t *testing.T) {
 func TestClientPrintsServerResult(t *testing.T) {
 	setServerDB(t)
 	history := bufio.NewReader(bytes.NewReader([]byte("  1  2015-10-12T12:00:00+0000 ls\n")))
-	if _, err := db.AddFromBuffer(history, "user", "host", "", ""); err != nil {
+	if _, err := db.AddFromBuffer(history, "user", "host", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	startServer(t)

@@ -33,6 +33,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +50,7 @@ const RFC3339alt = "2006-01-02T15:04:05-0700"
 // VERSION is the database's schema supported version.
 // If your database is older it will be automatically migrated.
 // If it is newer you have to update your bashistdb copy.
-const VERSION = "3"
+const VERSION = "4"
 
 // A Database holds a bashistdb database.
 type Database struct {
@@ -158,7 +159,7 @@ func open(path string) (Database, error) {
 		return Database{}, err
 	}
 	// Prepare various statements that may be used frequently.
-	insert, err := db.Prepare("INSERT INTO history(user, host, command, datetime, shellpid, workdir, utcoffset) VALUES(?, ?, ?, ?, ?, ?, ?)")
+	insert, err := db.Prepare("INSERT INTO history(user, host, command, datetime, shellpid, workdir, utcoffset, exitcode) VALUES(?, ?, ?, ?, ?, ?, ?, ?)")
 	if err != nil {
 		_ = db.Close()
 		return Database{}, err
@@ -179,16 +180,16 @@ func prepare(db *sql.DB, uri bool) error {
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master`).Scan(&objects); err != nil {
 		return err
 	}
-	isNew, isOld := objects == 0, false
+	isNew, isOld := objects == 0, false // Old is from before version 3
 	if !isNew {
 		version, err := schemaVersion(db)
 		if err != nil {
 			return err
 		}
-		isOld = slices.ContainsFunc(migrations, func(m migration) bool { return m.from == version })
+		isOld = slices.Contains([]string{"1", "2", "2.1", "2.2"}, version)
 	}
 
-	// Older versions left it to the umask who may read the database. This is put
+	// Old versions left it to the umask who may read the database. This is put
 	// right once, with the upgrade; what the owner decides later is not touched.
 	// It has to happen before SQLite creates the -wal file.
 	if isOld || isNew && uri {
@@ -203,7 +204,7 @@ func prepare(db *sql.DB, uri bool) error {
 	// They share memory for that, which two computers can not do; they would
 	// damage the database: https://www.sqlite.org/wal.html. A file on a network
 	// file system is a local one to the computer that shares it. So that the two
-	// do not keep switching, only new and upgraded databases get the logging.
+	// do not keep switching, only new and old databases get the logging.
 	var err error
 	if file != "" && onNetwork(file) {
 		err = setJournal(db, "DELETE")
@@ -223,7 +224,8 @@ func prepare(db *sql.DB, uri bool) error {
 
 // initDB creates the schema of a new database. SQLite compares datetimes as
 // text, thus history.datetime is always in UTC; utcoffset holds the seconds east
-// of UTC that were in effect where the command ran.
+// of UTC that were in effect where the command ran. history.exitcode is NULL if
+// nobody knows it.
 //
 // Several processes may do it at once for the same file, so every statement is
 // safe to repeat and all of them take effect together.
@@ -243,6 +245,7 @@ CREATE TABLE IF NOT EXISTS history (
     shellpid  TEXT DEFAULT '',
     workdir   TEXT DEFAULT '',
     utcoffset INTEGER DEFAULT 0,
+    exitcode  INTEGER,
     PRIMARY KEY (user, host, command, datetime)
 );
 CREATE INDEX IF NOT EXISTS HistoryDatetimeIdx ON history(datetime);
@@ -293,10 +296,11 @@ var parseExportLine = lazyregexp.New(`^(\S+) (\S+) +([0-9T:+-]{24}) *(.*)`)
 var parseExportLineExt = lazyregexp.New(`^(\S+) (\S+) +(\d+) +(\S+) +([0-9T:+-]{24}) +(.*)`)
 
 // A parseExportLineEsc parses export entries that have all fields but the
-// datetime percent-encoded. Any of these fields may be empty:
+// datetime percent-encoded. Any of these fields may be empty. The exit code
+// comes right after the first percent sign, if it is known:
 //
-//	% USER HOSTNAME PID CWD RFC3339_DATETIME COMMAND
-var parseExportLineEsc = lazyregexp.New(`^% (\S*) (\S*) (\S*) (\S*) ([0-9T:+-]{24}) (\S*)$`)
+//	%EXITCODE USER HOSTNAME PID CWD RFC3339_DATETIME COMMAND
+var parseExportLineEsc = lazyregexp.New(`^%([0-9]*) (\S*) (\S*) (\S*) (\S*) ([0-9T:+-]{24}) (\S*)$`)
 
 // Kinds of input lines
 const (
@@ -313,8 +317,9 @@ func parseEntry(line string) (e entry, kind int) {
 		kind, datetime = historyLine, args[1]
 		e.command = args[2]
 	} else if args := parseExportLineEsc().FindStringSubmatch(line); args != nil {
-		kind, datetime = exportLine, args[5]
-		for i, field := range map[int]*string{1: &e.user, 2: &e.host, 3: &e.shellpid, 4: &e.workdir, 6: &e.command} {
+		kind, datetime = exportLine, args[6]
+		e.exitcode = args[1]
+		for i, field := range map[int]*string{2: &e.user, 3: &e.host, 4: &e.shellpid, 5: &e.workdir, 7: &e.command} {
 			if *field, err = url.PathUnescape(args[i]); err != nil {
 				return entry{}, otherLine // Damaged
 			}
@@ -343,6 +348,12 @@ func parseEntry(line string) (e entry, kind int) {
 		return entry{}, otherLine // It only looks like a datetime, e.g. a row of dashes
 	}
 	return e, kind
+}
+
+// exitCode returns an exit code of bash as the database takes it.
+func exitCode(s string) sql.NullInt64 {
+	n, err := strconv.ParseUint(s, 10, 8)
+	return sql.NullInt64{Int64: int64(n), Valid: err == nil}
 }
 
 // An import holds the write lock of the database while it adds entries. Every
@@ -391,7 +402,7 @@ func CheckTimes(history []byte) error {
 //
 // If it fails, a part of a long import may be in the database already. It does
 // no harm to import the same entries again.
-func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir string) (stats string, e error) {
+func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir, exitcode string) (stats string, e error) {
 	conn, err := d.Conn(context.Background())
 	if err != nil {
 		return "", err
@@ -435,7 +446,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 			}
 		}
 		_, offset := e.t.Zone()
-		_, err := stmt.Exec(e.user, e.host, e.command, e.t.UTC(), e.shellpid, e.workdir, offset)
+		_, err := stmt.Exec(e.user, e.host, e.command, e.t.UTC(), e.shellpid, e.workdir, offset, exitCode(e.exitcode))
 		if writing.IsZero() {
 			writing = time.Now()
 		}
@@ -488,7 +499,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 		switch {
 		case kind == historyLine:
 			open = e
-			open.user, open.host, open.shellpid, open.workdir = user, host, shellpid, workdir
+			open.user, open.host, open.shellpid, open.workdir, open.exitcode = user, host, shellpid, workdir, exitcode
 			collecting, blanks = true, 0
 		case kind == exportLine:
 			once.Do(func() { conf.Log.Info.Println("Bashistdb export format detected.") })
@@ -598,10 +609,8 @@ func (d Database) LogConn(remote net.Addr) error {
 	return nil
 }
 
-type migration struct{ from, to, stmt string }
-
 // migrations lead a database to the current schema, one version at a time.
-var migrations = []migration{
+var migrations = []struct{ from, to, stmt string }{
 	{"1", "2", `
 CREATE TABLE connlog_new (
     datetime TEXT PRIMARY KEY,
@@ -646,6 +655,7 @@ INSERT OR IGNORE INTO history_new(rowid, user, host, command, datetime, shellpid
 DROP TABLE history;
 ALTER TABLE history_new RENAME TO history;
 CREATE INDEX HistoryDatetimeIdx ON history(datetime);`},
+	{"3", "4", `ALTER TABLE history ADD COLUMN exitcode INTEGER;`},
 }
 
 // migrate brings a database to the current schema version. It is safe to run

@@ -43,7 +43,7 @@ func keep(msg Message) error {
 	}
 	defer func() { _ = outbox.Close() }()
 	r := bufio.NewReader(bytes.NewReader(msg.Payload))
-	_, err = outbox.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir)
+	_, err = outbox.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, "")
 	return err
 }
 

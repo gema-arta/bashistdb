@@ -274,7 +274,7 @@ func handleConn(conn *visitor, trust func() bool) {
 		result, failed = []byte(firstErr.Error()), true
 	case msg.Type == HISTORY:
 		r := bufio.NewReader(bytes.NewReader(msg.Payload))
-		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir)
+		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, "")
 		// Older clients would keep commands without times and send them forever.
 		if err != nil && !errors.Is(err, database.ErrNoTimes) {
 			conf.Log.Info.Println("ERROR:", err.Error())

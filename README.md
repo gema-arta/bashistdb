@@ -86,9 +86,9 @@ the 24 last months. The original is kept as `~/.bash_history.bak-DATE`.
 
 A new version may need to change the database. It does so the first time it opens
 it, after which older versions refuse to open that database. If you run a server,
-stop it before you upgrade. Older versions let other users of the machine read the
-database if your umask does. This change takes their access away; if you share the
-database on purpose, give it back with `chmod`.
+stop it before you upgrade. Version 3.0 and older let other users of the machine read
+the database if your umask does. The upgrade from these takes their access away; if you
+share the database on purpose, give it back with `chmod`.
 
 ### Local mode ###
 
@@ -127,9 +127,9 @@ Copy the history of all users and hosts to another database:
 
     $ bashistdb -g -format export % | bashistdb -db other.sqlite3
 
-Each entry takes one line. If a command spans several lines or a name has spaces in
-it, the line starts with `% ` and its fields are percent-encoded. Older versions of
-bashistdb skip such lines.
+Each entry takes one line. If the exit code is known, a command spans several lines or
+a name has spaces in it, the line starts with `%` and its fields are percent-encoded.
+Older versions of bashistdb skip such lines.
 
 ### Deleting commands ###
 

@@ -19,7 +19,7 @@ const sameSecondHistory = `  1  2015-10-12T12:00:00+0000 echo first
 
 func loadHistory(t *testing.T, db Database, history string) {
 	t.Helper()
-	if _, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(history)), "user", "host", "", ""); err != nil {
+	if _, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(history)), "user", "host", "", "", ""); err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}
 }
@@ -123,7 +123,7 @@ func TestDefaultQueryRegex(t *testing.T) {
 		"  1  2015-10-12T12:00:00+0000 git commit -m fix\n"+
 			"  2  2015-10-12T12:00:01+0000 git status\n"+
 			"  3  2015-10-12T12:00:02+0000 echo hello\n",
-	)), "user", "host", "42", "/work/app"); err != nil {
+	)), "user", "host", "42", "/work/app", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -187,7 +187,7 @@ func TestAddFromBufferWithoutTrailingNewline(t *testing.T) {
 	defer cleanup()
 
 	in := "  1  2015-10-12T12:00:00+0000 echo first\n  2  2015-10-12T12:00:01+0000 echo last"
-	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(in)), "user", "host", "", "")
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(in)), "user", "host", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}

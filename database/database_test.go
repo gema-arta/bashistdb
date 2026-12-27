@@ -44,12 +44,12 @@ func TestNew(t *testing.T) {
 	defer func() { _ = testdb.Close() }()
 
 	tt := time.Date(2015, 1, 1, 1, 1, 0, 0, time.UTC)
-	addRecord(t, testdb, "user1", "host1", "htop", tt, "", "")
+	addRecord(t, testdb, "user1", "host1", "htop", tt, "", "", "")
 
 	// Test add from buffer: default (history pipe) import:
 	// also test for duplicate records
 	br := bufio.NewReader(bytes.NewReader(entriesDefault))
-	stats, err := testdb.AddFromBuffer(br, "user", "test", "", "")
+	stats, err := testdb.AddFromBuffer(br, "user", "test", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed: ", err.Error())
 	}
@@ -61,7 +61,7 @@ func TestNew(t *testing.T) {
 	// Test add from buffer, restore (bashist export) format:
 	// also test for bad records
 	br = bufio.NewReader(bytes.NewReader(entriesImport))
-	stats, err = testdb.AddFromBuffer(br, "", "", "", "")
+	stats, err = testdb.AddFromBuffer(br, "", "", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed: ", err.Error())
 	}
@@ -277,10 +277,10 @@ func newTestDB(t *testing.T) (Database, func()) {
 }
 
 // addRecord adds an entry as it is, even one that no line of history would result in.
-func addRecord(t *testing.T, db Database, user, host, command string, at time.Time, shellpid, workdir string) {
+func addRecord(t *testing.T, db Database, user, host, command string, at time.Time, shellpid, workdir, exitcode string) {
 	t.Helper()
 	_, offset := at.Zone()
-	if _, err := db.insert.Exec(user, host, command, at.UTC(), shellpid, workdir, offset); err != nil {
+	if _, err := db.insert.Exec(user, host, command, at.UTC(), shellpid, workdir, offset, exitCode(exitcode)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -357,7 +357,7 @@ func TestAddFromBufferOnClosedDB(t *testing.T) {
 
 	// AddFromBuffer on a closed database should return an error, not silently succeed.
 	r := bufio.NewReader(bytes.NewReader([]byte("1 2015-10-12T12:00:00+0000 ls\n")))
-	_, err := db.AddFromBuffer(r, "user", "host", "", "")
+	_, err := db.AddFromBuffer(r, "user", "host", "", "", "")
 	if err == nil {
 		t.Fatal("AddFromBuffer on closed DB should return error")
 	}
@@ -425,7 +425,7 @@ func TestContentQueryEmptyHits(t *testing.T) {
 
 	// Insert some data
 	br := bufio.NewReader(bytes.NewReader(entriesDefault))
-	_, err := db.AddFromBuffer(br, "user", "test", "", "")
+	_, err := db.AddFromBuffer(br, "user", "test", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}
@@ -455,7 +455,7 @@ func TestContentQueryParameterized(t *testing.T) {
 
 	// Insert data
 	br := bufio.NewReader(bytes.NewReader(entriesDefault))
-	_, err := db.AddFromBuffer(br, "user", "test", "", "")
+	_, err := db.AddFromBuffer(br, "user", "test", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}
@@ -485,7 +485,7 @@ func TestScanErrorsHappyPath(t *testing.T) {
 
 	// Insert data
 	br := bufio.NewReader(bytes.NewReader(entriesDefault))
-	_, err := db.AddFromBuffer(br, "user", "test", "", "")
+	_, err := db.AddFromBuffer(br, "user", "test", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}
@@ -523,7 +523,7 @@ func TestAddFromBufferKeepsMultiLineCommands(t *testing.T) {
 	db, cleanup := newTestDB(t)
 	defer cleanup()
 
-	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(multiLineHistory)), "user", "host", "", "")
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(multiLineHistory)), "user", "host", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}
@@ -563,7 +563,7 @@ func TestAddFromBufferKnowsExportLinesAfterMultiLineCommands(t *testing.T) {
 and two
 alice host1 123 %2Fhome%2Falice 2015-10-12T12:00:05+0000 echo exported
 `
-	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(in)), "user", "host", "", "")
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(in)), "user", "host", "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}

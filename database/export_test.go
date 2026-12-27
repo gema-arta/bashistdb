@@ -3,6 +3,7 @@ package database
 import (
 	"bufio"
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,18 +16,20 @@ func TestExportRoundTrip(t *testing.T) {
 	db, cleanup := newTestDB(t)
 	defer cleanup()
 	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.FixedZone("", 3*60*60))
-	records := []struct{ user, host, command, shellpid, workdir string }{
-		{"user", "host", "ls", "", ""},
-		{"user", "host", "ls %41 100%", "42", "/home/user/my files/100%"},
-		{"user", "host", "for i in 1 2\ndo echo $i\n\ndone", "42", "/src"},
-		{"user", "host", "cat <<EOF\nalice host1 1 . 2026-01-10T12:00:00+0000 not an entry\nEOF", "", ""},
-		{"user", "host", "ends with a newline\n", "", ""},
-		{"john.doe", "host", "ls", "", ""},
-		{"DOMAIN\\John Doe", "my host", "echo привет", "42", "/tmp/новая папка"},
-		{"%", "%41", "ls", "", ""},
+	records := []struct{ user, host, command, shellpid, workdir, exitcode string }{
+		{"user", "host", "ls", "", "", ""},
+		{"user", "host", "ls -l", "42", "/src", "0"},
+		{"user", "host", "make 100%\nmake install", "", "", "2"},
+		{"user", "host", "ls %41 100%", "42", "/home/user/my files/100%", ""},
+		{"user", "host", "for i in 1 2\ndo echo $i\n\ndone", "42", "/src", "130"},
+		{"user", "host", "cat <<EOF\nalice host1 1 . 2026-01-10T12:00:00+0000 not an entry\nEOF", "", "", ""},
+		{"user", "host", "ends with a newline\n", "", "", ""},
+		{"john.doe", "host", "ls", "", "", "1"},
+		{"DOMAIN\\John Doe", "my host", "echo привет", "42", "/tmp/новая папка", "255"},
+		{"%", "%41", "ls", "", "", ""},
 	}
 	for i, r := range records {
-		addRecord(t, db, r.user, r.host, r.command, at.Add(time.Duration(i)*time.Second), r.shellpid, r.workdir)
+		addRecord(t, db, r.user, r.host, r.command, at.Add(time.Duration(i)*time.Second), r.shellpid, r.workdir, r.exitcode)
 	}
 	all := conf.QueryParams{Type: conf.QUERY, User: "%", Host: "%", Command: "%%"}
 
@@ -37,11 +40,11 @@ func TestExportRoundTrip(t *testing.T) {
 	}
 	other, cleanupOther := newTestDB(t)
 	defer cleanupOther()
-	stats, err := other.AddFromBuffer(bufio.NewReader(bytes.NewReader(export)), "importer", "elsewhere", "7", "/")
+	stats, err := other.AddFromBuffer(bufio.NewReader(bytes.NewReader(export)), "importer", "elsewhere", "7", "/", "9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Processed 8 entries, successful 8, failed 0."; stats != want {
+	if want := "Processed 10 entries, successful 10, failed 0."; stats != want {
 		t.Errorf("wanted %q, got %q for:\n%s", want, stats, export)
 	}
 
@@ -57,6 +60,9 @@ func TestExportRoundTrip(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Errorf("the imported history differs.\nWanted: %s\nGot   : %s\nExport: %s", want, got, export)
 	}
+	if want, got := exitCodes(t, db), exitCodes(t, other); !slices.Equal(got, want) {
+		t.Errorf("the imported exit codes differ.\nWanted: %s\nGot   : %s\nExport: %s", want, got, export)
+	}
 }
 
 func TestImportExportsOfOlderVersions(t *testing.T) {
@@ -67,7 +73,7 @@ john.doe host1 2026-01-10T12:00:01+0000 four fields, dot
 user1 host1 0 . 2026-01-10T12:00:02+0000 no pid and workdir
 john.doe host1 42 %2Fsrc%2Fmy%20app 2026-01-10T12:00:03+0000 six fields, dot
 `
-	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(export)), "importer", "elsewhere", "7", "/")
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(export)), "importer", "elsewhere", "7", "/", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +92,7 @@ func TestDamagedEscapedEntryIsSkipped(t *testing.T) {
 	db, cleanup := newTestDB(t)
 	defer cleanup()
 	const export = "% user host   2026-01-10T12:00:00+0000 bad%ZZ\n% user host   2026-01-10T12:00:01+0000 good%0Aone\n"
-	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(export)), "importer", "elsewhere", "", "")
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(export)), "importer", "elsewhere", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

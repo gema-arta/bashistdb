@@ -26,7 +26,7 @@ func TestLongImportLetsOthersWrite(t *testing.T) {
 	add := func(db Database, r io.Reader) <-chan error {
 		done := make(chan error, 1)
 		go func() {
-			_, err := db.AddFromBuffer(bufio.NewReader(r), "user", "host", "", "")
+			_, err := db.AddFromBuffer(bufio.NewReader(r), "user", "host", "", "", "")
 			done <- err
 		}()
 		return done

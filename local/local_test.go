@@ -21,7 +21,7 @@ func setDB(t *testing.T, history string) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(history)), "user", "host", "", ""); err != nil {
+	if _, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(history)), "user", "host", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }

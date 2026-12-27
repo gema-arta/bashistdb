@@ -37,12 +37,13 @@ import (
 )
 
 // historyColumns are the columns scanEntry expects.
-const historyColumns = "rowid, user, host, command, datetime, shellpid, workdir, utcoffset"
+const historyColumns = "rowid, user, host, command, datetime, shellpid, workdir, utcoffset, exitcode"
 
 // An entry is a row of the history table.
 type entry struct {
 	row                                    int
 	user, host, command, shellpid, workdir string
+	exitcode                               string    // Empty if it is not known.
 	t                                      time.Time // In the time zone the command ran.
 }
 
@@ -50,9 +51,11 @@ type entry struct {
 func scanEntry(row interface{ Scan(...interface{}) error }) (entry, error) {
 	var e entry
 	var offset int
-	if err := row.Scan(&e.row, &e.user, &e.host, &e.command, &e.t, &e.shellpid, &e.workdir, &offset); err != nil {
+	var exitcode sql.NullString
+	if err := row.Scan(&e.row, &e.user, &e.host, &e.command, &e.t, &e.shellpid, &e.workdir, &offset, &exitcode); err != nil {
 		return entry{}, err
 	}
+	e.exitcode = exitcode.String
 	if offset != 0 {
 		e.t = e.t.In(time.FixedZone("", offset))
 	}
@@ -61,7 +64,7 @@ func scanEntry(row interface{ Scan(...interface{}) error }) (entry, error) {
 
 // addTo adds the entry to a result.
 func (e entry) addTo(res *result.Result) {
-	res.AddRow(e.row, e.user, e.host, e.command, e.shellpid, e.workdir, e.t)
+	res.AddRow(e.row, e.user, e.host, e.command, e.shellpid, e.workdir, e.exitcode, e.t)
 }
 
 // sessionWorkdirFilter returns SQL clause fragments and args for session/workdir filtering.

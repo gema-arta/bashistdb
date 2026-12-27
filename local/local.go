@@ -60,7 +60,7 @@ func Run() error {
 		r := bufio.NewReader(os.Stdin)
 		shellpid := os.Getenv("BASHISTDB_PID")
 		workdir := os.Getenv("BASHISTDB_CWD")
-		stats, err := db.AddFromBuffer(r, conf.User, conf.Hostname, shellpid, workdir)
+		stats, err := db.AddFromBuffer(r, conf.User, conf.Hostname, shellpid, workdir, "")
 		if errors.Is(err, database.ErrNoTimes) {
 			return err
 		}

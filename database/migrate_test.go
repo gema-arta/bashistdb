@@ -13,7 +13,7 @@ import (
 // addHistory imports history lines as a host and returns the stats.
 func addHistory(t *testing.T, db Database, host, history string) string {
 	t.Helper()
-	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(history)), "user", host, "", "")
+	stats, err := db.AddFromBuffer(bufio.NewReader(strings.NewReader(history)), "user", host, "", "", "")
 	if err != nil {
 		t.Fatal("AddFromBuffer failed:", err)
 	}
