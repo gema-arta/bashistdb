@@ -44,6 +44,10 @@ const (
 	FORMAT_RECENT_S       = "%s%-50s # rtime@ %s" // All lines but the last, the last line, the time
 )
 
+// EXPORT_VERSION goes up when the export format gets something that older
+// versions can not import. It started at 1 with the exit codes.
+const EXPORT_VERSION = 1
+
 // These switch the color of a terminal.
 const (
 	yellow  = "\x1b[33m"

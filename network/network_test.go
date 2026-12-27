@@ -435,9 +435,10 @@ func TestClientRefusesHistoryWithoutTimes(t *testing.T) {
 	}
 }
 
-// startOlderServer takes the place of a server from before replies had keys of
-// their own. It returns the history that such a server got so far.
-func startOlderServer(t *testing.T) (imports func() []string) {
+// startOlderServer takes the place of a server that can not read all that the
+// client exports. If it is not that old, it uses the keys that come with requests.
+// It returns the history that this server got so far.
+func startOlderServer(t *testing.T, usesKeys bool) (imports func() []string) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -459,7 +460,10 @@ func startOlderServer(t *testing.T) (imports func() []string) {
 					got = append(got, string(msg.Payload))
 					mu.Unlock()
 				}
-				if reply, err := encrypt(Message{Type: RESULT, Payload: []byte("done")}); err == nil {
+				if !usesKeys {
+					msg.ReplyKey = nil
+				}
+				if reply, err := encryptReply(Message{Type: RESULT, Payload: []byte("done")}, msg.ReplyKey); err == nil {
 					_ = dispatch(conn, reply)
 				}
 			}
@@ -487,23 +491,26 @@ func TestKeptCommandsWaitForTheUpgradeOfTheServer(t *testing.T) {
 		t.Fatal("the import should fail without a server")
 	}
 
-	imports := startOlderServer(t)
 	const direct = "  2  2026-01-10T12:00:01+0000 ls\n"
-	if err := importHistory(t, direct, "/old"); err != nil {
-		t.Fatal(err)
-	}
-	if got := imports(); !slices.Equal(got, []string{direct}) {
-		t.Errorf("an older server should get new commands only, got %q", got)
-	}
 	var log strings.Builder
 	conf.Log.SetOutput(&log)
 	defer conf.Log.SetOutput(os.Stderr)
-	conf.Operation, conf.QParams = conf.OP_QUERY, usersQuery.QParams
-	if _, err := clientStdout(t, ClientMode); err != nil {
-		t.Fatal(err)
-	}
-	if got := log.String(); !strings.Contains(got, "1 commands") || !strings.Contains(got, "until you upgrade the server") {
-		t.Errorf("a query should tell what the command waits for, got %q", got)
+	for _, usesKeys := range []bool{false, true} {
+		imports := startOlderServer(t, usesKeys)
+		if err := importHistory(t, direct, "/old"); err != nil {
+			t.Fatal(err)
+		}
+		if got := imports(); !slices.Equal(got, []string{direct}) {
+			t.Errorf("an older server should get new commands only, got %q", got)
+		}
+		log.Reset()
+		conf.Operation, conf.QParams = conf.OP_QUERY, usersQuery.QParams
+		if _, err := clientStdout(t, ClientMode); err != nil {
+			t.Fatal(err)
+		}
+		if got := log.String(); !strings.Contains(got, "1 commands") || !strings.Contains(got, "until you upgrade the server") {
+			t.Errorf("a query should tell what the command waits for, got %q", got)
+		}
 	}
 
 	startServer(t)
@@ -518,5 +525,33 @@ func TestKeptCommandsWaitForTheUpgradeOfTheServer(t *testing.T) {
 		"2026-01-10T12:00:02+0000 user@host [/up] back"
 	if string(got) != want {
 		t.Errorf("the command should arrive after the upgrade.\nWanted: %s\nGot   : %s", want, got)
+	}
+}
+
+// It has to survive an outage as well.
+func TestExitCodeReachesTheServer(t *testing.T) {
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	l, err := net.Listen("tcp", "127.0.0.1:0") // An address where nothing listens any more.
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Address = l.Addr().String()
+	_ = l.Close()
+	t.Setenv("BASHISTDB_EXIT", "130")
+	if err := importHistory(t, "  1  2026-01-10T12:00:00+0000 make\n", "/"); err == nil {
+		t.Fatal("the import should fail without a server")
+	}
+	startServer(t)
+	t.Setenv("BASHISTDB_EXIT", "0")
+	if err := importHistory(t, "  2  2026-01-10T12:00:01+0000 ls\n", "/"); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := db.QueryRow(`SELECT group_concat(command || ' ' || coalesce(exitcode, 'unknown'), ', ' ORDER BY datetime) FROM history`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "make 130, ls 0"; got != want {
+		t.Errorf("wanted %q, got %q", want, got)
 	}
 }

@@ -31,6 +31,7 @@ import (
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/database"
+	"github.com/andmarios/bashistdb/result"
 	"github.com/andmarios/bashistdb/version"
 )
 
@@ -52,12 +53,16 @@ type Message struct {
 	Version  string
 	ShellPID string
 	Workdir  string
+	ExitCode string // Empty if it is not known.
 	// ReplyKey is the key that a request brings along for its reply.
 	ReplyKey []byte
 	// Error marks a payload that is an error message rather than a result.
 	// It rides on the usual message type so that older clients, which do not
 	// know the flag, keep handling the payload as they always did.
 	Error bool
+	// Reads is the version of the export format that the server can import; see
+	// result.EXPORT_VERSION. It comes with the replies.
+	Reads int
 
 	// These do not travel with the message.
 	id     int64 // Tells requests apart; see replay.go.
@@ -135,7 +140,7 @@ func ClientMode() error {
 		}
 		msg := Message{Type: HISTORY, Payload: history, User: conf.User,
 			Hostname: conf.Hostname, ShellPID: os.Getenv("BASHISTDB_PID"),
-			Workdir: os.Getenv("BASHISTDB_CWD")}
+			Workdir: os.Getenv("BASHISTDB_CWD"), ExitCode: os.Getenv("BASHISTDB_EXIT")}
 		reply, err := exchange(msg)
 		if err != nil {
 			if keepErr := keep(msg); keepErr != nil {
@@ -149,7 +154,7 @@ func ClientMode() error {
 		}
 	case conf.OP_QUERY:
 		reply, err := exchange(Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams})
-		tellAboutKept(err == nil && !reply.sealed)
+		tellAboutKept(err == nil && !readsExports(reply))
 		if err != nil {
 			return err
 		}
@@ -266,34 +271,34 @@ func handleConn(conn *visitor, trust func() bool) {
 	}
 
 	// An error is reported as such, so that clients fail instead of printing it as a result.
-	var result []byte
+	var output []byte
 	failed := false
 	switch {
 	case firstErr != nil:
 		conf.Log.Info.Println("ERROR:", firstErr.Error())
-		result, failed = []byte(firstErr.Error()), true
+		output, failed = []byte(firstErr.Error()), true
 	case msg.Type == HISTORY:
 		r := bufio.NewReader(bytes.NewReader(msg.Payload))
-		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, "")
+		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, msg.ExitCode)
 		// Older clients would keep commands without times and send them forever.
 		if err != nil && !errors.Is(err, database.ErrNoTimes) {
 			conf.Log.Info.Println("ERROR:", err.Error())
-			result, failed = []byte(err.Error()), true
+			output, failed = []byte(err.Error()), true
 		} else {
 			conf.Log.Info.Println("Client sent history: ", res)
-			result = []byte(res)
+			output = []byte(res)
 		}
 	case msg.Type == QUERY:
-		result, err = db.RunQuery(msg.QParams)
+		output, err = db.RunQuery(msg.QParams)
 		if err != nil {
 			conf.Log.Info.Println("ERROR:", err.Error())
-			result, failed = []byte(err.Error()), true
+			output, failed = []byte(err.Error()), true
 		}
 		conf.Log.Info.Printf("Client sent %s query for '%s' as '%s'@'%s', '%s' format.\n",
 			msg.Type, msg.QParams.Command, msg.QParams.User, msg.QParams.Host, msg.QParams.Format)
 	}
 
-	reply := Message{Type: RESULT, Payload: result, Version: version.Version}
+	reply := Message{Type: RESULT, Payload: output, Version: version.Version, Reads: result.EXPORT_VERSION}
 	if msg.Type == HISTORY {
 		reply.Type = LOGINFO
 	}

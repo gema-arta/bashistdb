@@ -25,6 +25,7 @@ import (
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/database"
+	"github.com/andmarios/bashistdb/result"
 )
 
 // The client keeps the commands it could not deliver in a database of its own,
@@ -43,8 +44,13 @@ func keep(msg Message) error {
 	}
 	defer func() { _ = outbox.Close() }()
 	r := bufio.NewReader(bytes.NewReader(msg.Payload))
-	_, err = outbox.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, "")
+	_, err = outbox.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, msg.ExitCode)
 	return err
+}
+
+// readsExports tells whether the server that sent this reply can import all that we export.
+func readsExports(reply Message) bool {
+	return reply.Reads >= result.EXPORT_VERSION
 }
 
 // sendKept sends the commands of the outbox, if there are any, to the server
@@ -54,7 +60,7 @@ func sendKept(reply Message) error {
 	if _, err := os.Stat(conf.Outbox); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if !reply.sealed {
+	if !readsExports(reply) {
 		conf.Log.Info.Println("Not sending commands kept from before: the server is too old to read all of them.")
 		return nil
 	}

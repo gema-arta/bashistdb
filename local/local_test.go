@@ -112,3 +112,32 @@ func TestHintIfOptionsFollowTheQuery(t *testing.T) {
 		t.Errorf("there should be a hint about -f, got %q, %v", log.String(), err)
 	}
 }
+
+// The prompt hands over what it knows about the command in the environment.
+func TestImportTakesWhatThePromptKnows(t *testing.T) {
+	setDB(t, "")
+	path := filepath.Join(t.TempDir(), "stdin")
+	if err := os.WriteFile(path, []byte("  1  2026-01-10T12:00:00+0000 make\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	stdin := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = stdin }()
+	t.Setenv("BASHISTDB_PID", "42")
+	t.Setenv("BASHISTDB_CWD", "/src")
+	t.Setenv("BASHISTDB_EXIT", "2")
+	conf.Operation, conf.User, conf.Hostname = conf.OP_IMPORT, "user", "host"
+	if err := Run(); err != nil {
+		t.Fatal(err)
+	}
+	export := all
+	export.Format = conf.FORMAT_EXPORT
+	if out, err := printed(t, export); err != nil || out != "%2 user host 42 %2Fsrc 2026-01-10T12:00:00+0000 make\n" {
+		t.Errorf("the entry should have pid, directory and exit code, got %q, %v", out, err)
+	}
+}

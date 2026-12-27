@@ -182,7 +182,7 @@ func TestClientRefusesRepliesFromBeforeTheUpgrade(t *testing.T) {
 	conf.Sealed = filepath.Join(t.TempDir(), "sealed")
 	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
 
-	startOlderServer(t)
+	startOlderServer(t, false)
 	if err := importHistory(t, "  1  2026-01-10T12:00:00+0000 ls\n", "/"); err != nil {
 		t.Errorf("a server that was not upgraded yet should do, got %v", err)
 	}
@@ -191,7 +191,7 @@ func TestClientRefusesRepliesFromBeforeTheUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	startOlderServer(t) // Its replies look like the recorded ones.
+	startOlderServer(t, false) // Its replies look like the recorded ones.
 	err := importHistory(t, "  3  2026-01-10T12:00:02+0000 precious\n", "/")
 	if err == nil || !strings.Contains(err.Error(), conf.Sealed) || !strings.Contains(err.Error(), conf.Outbox) {
 		t.Errorf("the client should refuse the reply, keep the command and name both files, got %v", err)
