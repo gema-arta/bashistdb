@@ -215,6 +215,20 @@ func TestParse(t *testing.T) {
 		},
 		{
 			want: exportedVars{Mode: MODE_LOCAL, Operation: OP_QUERY, Address: "", Database: "test.sqlite3", User: "test", Hostname: "test",
+				QParams: QueryParams{Type: QUERY_USERS, User: "%", Host: "%", Format: FORMAT_DEFAULT, Command: "%git push%", Unique: false, Kappa: 0}},
+			expect: OK,
+			input:  []string{"cmd", "--local", "-users", "git", "push"},
+			test:   "Test users flag with a query: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_LOCAL, Operation: OP_QUERY, Address: "", Database: "test.sqlite3", User: "someone", Hostname: "test",
+				QParams: QueryParams{Type: QUERY_USERS, User: "someone", Host: "%", Format: FORMAT_DEFAULT, Command: "%git%", Unique: false, Kappa: 0}},
+			expect: OK,
+			input:  []string{"cmd", "--local", "-users", "-user", "someone", "git"},
+			test:   "Test users flag with a user and a query: ",
+		},
+		{
+			want: exportedVars{Mode: MODE_LOCAL, Operation: OP_QUERY, Address: "", Database: "test.sqlite3", User: "test", Hostname: "test",
 				QParams: QueryParams{Type: DELETE, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%", Rows: []int{1, 3, 4, 5, 9}}},
 			expect: OK,
 			input:  []string{"cmd", "-del", "1,3-5,9,3"},

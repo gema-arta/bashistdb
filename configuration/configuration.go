@@ -203,7 +203,7 @@ func checkFlagCombination() error {
 		return errors.New("incompatible options: -rows and one of -lastk, -topk")
 	}
 
-	if usersSet && (lastkSet || topkSet || querySet || rowSet) {
+	if usersSet && (lastkSet || topkSet || rowSet) {
 		return errors.New("incompatible options: -users with other type of query")
 	}
 
