@@ -31,12 +31,12 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
+	"github.com/andmarios/bashistdb/internal/lazyregexp"
 	"github.com/mattn/go-sqlite3"
 )
 
@@ -219,23 +219,23 @@ CREATE VIEW IF NOT EXISTS connections AS
 // A parseline parses history output lines of the following format:
 //
 //	LINENUM RFC3339_DATETIME COMMAND
-var parseLine = regexp.MustCompile(`^ *[0-9]+\*? *([0-9T:+-]{24}) *(.*)`)
+var parseLine = lazyregexp.New(`^ *[0-9]+\*? *([0-9T:+-]{24}) *(.*)`)
 
 // A parseExportLine parses export formatted output from older versions:
 //
 //	USER HOSTNAME RFC3339_DATETIME COMMAND
-var parseExportLine = regexp.MustCompile(`^(\S+) (\S+) +([0-9T:+-]{24}) *(.*)`)
+var parseExportLine = lazyregexp.New(`^(\S+) (\S+) +([0-9T:+-]{24}) *(.*)`)
 
 // A parseExportLineExt parses extended export format with PID and URL-encoded CWD:
 //
 //	USER HOSTNAME PID URL_ENCODED_CWD RFC3339_DATETIME COMMAND
-var parseExportLineExt = regexp.MustCompile(`^(\S+) (\S+) +(\d+) +(\S+) +([0-9T:+-]{24}) +(.*)`)
+var parseExportLineExt = lazyregexp.New(`^(\S+) (\S+) +(\d+) +(\S+) +([0-9T:+-]{24}) +(.*)`)
 
 // A parseExportLineEsc parses export entries that have all fields but the
 // datetime percent-encoded. Any of these fields may be empty:
 //
 //	% USER HOSTNAME PID CWD RFC3339_DATETIME COMMAND
-var parseExportLineEsc = regexp.MustCompile(`^% (\S*) (\S*) (\S*) (\S*) ([0-9T:+-]{24}) (\S*)$`)
+var parseExportLineEsc = lazyregexp.New(`^% (\S*) (\S*) (\S*) (\S*) ([0-9T:+-]{24}) (\S*)$`)
 
 // Kinds of input lines
 const (
@@ -248,17 +248,17 @@ const (
 func parseEntry(line string) (e entry, kind int) {
 	var datetime string
 	var err error
-	if args := parseLine.FindStringSubmatch(line); args != nil {
+	if args := parseLine().FindStringSubmatch(line); args != nil {
 		kind, datetime = historyLine, args[1]
 		e.command = args[2]
-	} else if args := parseExportLineEsc.FindStringSubmatch(line); args != nil {
+	} else if args := parseExportLineEsc().FindStringSubmatch(line); args != nil {
 		kind, datetime = exportLine, args[5]
 		for i, field := range map[int]*string{1: &e.user, 2: &e.host, 3: &e.shellpid, 4: &e.workdir, 6: &e.command} {
 			if *field, err = url.PathUnescape(args[i]); err != nil {
 				return entry{}, otherLine // Damaged
 			}
 		}
-	} else if args := parseExportLineExt.FindStringSubmatch(line); args != nil {
+	} else if args := parseExportLineExt().FindStringSubmatch(line); args != nil {
 		kind, datetime = exportLine, args[5]
 		e.user, e.host, e.shellpid, e.command = args[1], args[2], args[3], args[6]
 		if e.workdir, err = url.PathUnescape(args[4]); err != nil {
@@ -272,7 +272,7 @@ func parseEntry(line string) (e entry, kind int) {
 		if e.workdir == "." {
 			e.workdir = ""
 		}
-	} else if args := parseExportLine.FindStringSubmatch(line); args != nil {
+	} else if args := parseExportLine().FindStringSubmatch(line); args != nil {
 		kind, datetime = exportLine, args[3]
 		e.user, e.host, e.command = args[1], args[2], args[4]
 	} else {

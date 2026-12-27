@@ -27,7 +27,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -412,17 +411,14 @@ func setParseFlags() {
 // preprocessGrepStyleFlags handles grep-style context flags (-A5, -B5, -C5)
 // It converts them to standard flag format (-A 5, -B 5, -C 5)
 func preprocessGrepStyleFlags() {
-	// Pattern to match grep-style context flags: -A123, -B123, -C123
-	grepFlagPattern := regexp.MustCompile(`^-([ABC])(\d+)$`)
-
 	newArgs := []string{os.Args[0]} // Start with program name
 
 	for i := 1; i < len(os.Args); i++ {
 		arg := os.Args[i]
 
-		if matches := grepFlagPattern.FindStringSubmatch(arg); matches != nil {
-			// Split grep-style flag into flag and value
-			newArgs = append(newArgs, "-"+matches[1], matches[2])
+		// Split grep-style context flags into flag and value: -A123, -B123, -C123
+		if len(arg) > 2 && arg[0] == '-' && strings.Contains("ABC", arg[1:2]) && strings.Trim(arg[2:], "0123456789") == "" {
+			newArgs = append(newArgs, arg[:2], arg[2:])
 		} else {
 			// Keep the argument as-is
 			newArgs = append(newArgs, arg)

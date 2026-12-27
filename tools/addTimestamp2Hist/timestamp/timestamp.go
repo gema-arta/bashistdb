@@ -10,13 +10,14 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/andmarios/bashistdb/internal/lazyregexp"
 )
 
 // timestampLine matches the lines bash writes before each command.
-var timestampLine = regexp.MustCompile(`^#[0-9]+$`)
+var timestampLine = lazyregexp.New(`^#[0-9]+$`)
 
 // Convert takes the content of a bash history file and number of months
 // to span the non-timestamped lines accross.
@@ -36,7 +37,7 @@ func Convert(history []byte, months int) []byte {
 
 	var out bytes.Buffer
 	for i, line := range lines {
-		if timestampLine.MatchString(line) {
+		if timestampLine().MatchString(line) {
 			rest := strings.Join(lines[i:], "\n")
 			out.WriteString(rest)
 			if !strings.HasSuffix(rest, "\n") {

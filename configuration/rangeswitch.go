@@ -19,15 +19,16 @@ package configuration
 
 import (
 	"errors"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/andmarios/bashistdb/internal/lazyregexp"
 )
 
 var (
-	rangeSingle = regexp.MustCompile("^[0-9]+$")
-	rangeSpace  = regexp.MustCompile("^[0-9]+-[0-9]+$")
+	rangeSingle = lazyregexp.New("^[0-9]+$")
+	rangeSpace  = lazyregexp.New("^[0-9]+-[0-9]+$")
 )
 
 // parseRange creates a sorted and uniqued []int by parsing arguments like:
@@ -40,10 +41,10 @@ func parseRange(arg string) ([]int, error) {
 	errs := make([]error, 2)
 	var i, b1, b2 int
 	for _, v := range args {
-		if ok := rangeSingle.MatchString(v); ok { // single number
+		if ok := rangeSingle().MatchString(v); ok { // single number
 			i, errs[0] = strconv.Atoi(v)
 			nums = append(nums, i)
-		} else if ok = rangeSpace.MatchString(v); ok { // range numbers
+		} else if ok = rangeSpace().MatchString(v); ok { // range numbers
 			bounds := strings.Split(v, "-")
 			b1, errs[0] = strconv.Atoi(bounds[0])
 			b2, errs[1] = strconv.Atoi(bounds[1])

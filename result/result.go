@@ -23,11 +23,11 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
+	"github.com/andmarios/bashistdb/internal/lazyregexp"
 )
 
 // Format Strings
@@ -152,8 +152,8 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 }
 
 var (
-	plainName = regexp.MustCompile(`^[^\s%]+$`)
-	plainPID  = regexp.MustCompile(`^[0-9]*$`)
+	plainName = lazyregexp.New(`^[^\s%]+$`)
+	plainPID  = lazyregexp.New(`^[0-9]*$`)
 )
 
 // exportEntry formats an entry so that bashistdb can import it again. Entries
@@ -164,7 +164,7 @@ var (
 // Commands of many lines and names with spaces do not fit in there. Such an
 // entry starts with a percent sign and has all its fields percent-encoded.
 func exportEntry(user, host, command, shellpid, workdir, datetime string) string {
-	if !plainName.MatchString(user) || !plainName.MatchString(host) || !plainPID.MatchString(shellpid) ||
+	if !plainName().MatchString(user) || !plainName().MatchString(host) || !plainPID().MatchString(shellpid) ||
 		strings.Contains(command, "\n") || strings.HasPrefix(command, " ") {
 		return fmt.Sprintf(FORMAT_EXPORT_ESC_S, url.PathEscape(user), url.PathEscape(host),
 			url.PathEscape(shellpid), url.PathEscape(workdir), datetime, url.PathEscape(command))
