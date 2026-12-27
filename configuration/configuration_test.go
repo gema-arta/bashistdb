@@ -289,6 +289,14 @@ func TestParse(t *testing.T) {
 			input:  []string{"cmd", "-s", "-k", "pass", "-listen", "::1"},
 			test:   "Test IPv6 listen address: ",
 		},
+		{
+			want: exportedVars{Mode: MODE_SERVER, Operation: OP_QUERY, Address: "[::1]:25625", Database: "test.sqlite3", User: "test", Hostname: "test",
+				Key:     []byte("pass"),
+				QParams: QueryParams{Type: QUERY_DEMO, User: "test", Host: "test", Format: FORMAT_DEFAULT, Command: "%%"}},
+			expect: OK,
+			input:  []string{"cmd", "-s", "-k", "pass", "-listen", "[::1]"},
+			test:   "Test bracketed IPv6 listen address: ",
+		},
 	}
 
 	// Test remote override by server (remote set by env or conf file)

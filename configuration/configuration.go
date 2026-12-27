@@ -470,15 +470,13 @@ func parse() error {
 		Mode = MODE_PRINT_VERSION
 	case serverSet:
 		Mode = MODE_SERVER
-		Address = net.JoinHostPort(listen, port)
+		Address = joinHostPort(listen, port)
 		if verbosity < 1 { // Server mode sets min verbosity of 1 (INFO)
 			verbosity = 1
 		}
 	case remote != "" && !localSet:
 		Mode = MODE_CLIENT
-		// An IPv6 literal needs brackets around it; a bracketed one is
-		// accepted as before.
-		Address = net.JoinHostPort(strings.Trim(remote, "[]"), port)
+		Address = joinHostPort(remote, port)
 		// One for each server, or else commands could end up at the wrong one.
 		Outbox = HomeDir() + "/.bashistdb.outbox-" + url.QueryEscape(Address) + ".sqlite3"
 		Sealed = HomeDir() + "/.bashistdb.sealed-" + url.QueryEscape(Address)
@@ -544,6 +542,11 @@ func parse() error {
 	Log.Debug.Printf("Database: %s, mode: %d, operation: %d, address: %s\n", Database, Mode, Operation, Address)
 
 	return nil
+}
+
+// joinHostPort puts brackets around an IPv6 address, unless it has them already.
+func joinHostPort(host, port string) string {
+	return net.JoinHostPort(strings.Trim(host, "[]"), port)
 }
 
 func welcomeMessages() {
