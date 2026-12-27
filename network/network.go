@@ -59,7 +59,9 @@ type Message struct {
 	// know the flag, keep handling the payload as they always did.
 	Error bool
 
-	id int64 // Tells requests apart. It does not travel with the message; see replay.go.
+	// These do not travel with the message.
+	id     int64 // Tells requests apart; see replay.go.
+	sealed bool  // Whether a reply was encrypted with the ReplyKey. Older servers do not do that.
 }
 
 var db database.Database
@@ -142,12 +144,12 @@ func ClientMode() error {
 			return fmt.Errorf("%w; the commands are kept in %s until the next import", err, conf.Outbox)
 		}
 		conf.Log.Info.Println("Received:", string(reply.Payload))
-		if err := sendKept(); err != nil {
+		if err := sendKept(reply); err != nil {
 			return fmt.Errorf("could not send the commands kept from before: %w", err)
 		}
 	case conf.OP_QUERY:
 		reply, err := exchange(Message{Type: QUERY, User: conf.User, Hostname: conf.Hostname, QParams: conf.QParams})
-		tellAboutKept()
+		tellAboutKept(err == nil && !reply.sealed)
 		if err != nil {
 			return err
 		}

@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -430,5 +432,91 @@ func TestClientRefusesHistoryWithoutTimes(t *testing.T) {
 	// An older client sends it, and would send it again and again if that was an error.
 	if _, err := exchange(Message{Type: HISTORY, Payload: []byte(history), User: "user", Hostname: "host"}); err != nil {
 		t.Errorf("the server should reply to it as before, got %v", err)
+	}
+}
+
+// startOlderServer takes the place of a server from before replies had keys of
+// their own. It returns the history that such a server got so far.
+func startOlderServer(t *testing.T) (imports func() []string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	conf.Address = l.Addr().String()
+	var mu sync.Mutex
+	var got []string
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			if msg, err := receive(context.Background(), conn, decrypt); err == nil {
+				if msg.Type == HISTORY {
+					mu.Lock()
+					got = append(got, string(msg.Payload))
+					mu.Unlock()
+				}
+				if reply, err := encrypt(Message{Type: RESULT, Payload: []byte("done")}); err == nil {
+					_ = dispatch(conn, reply)
+				}
+			}
+			_ = conn.Close()
+		}
+	}()
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+}
+
+// An older server skips the entries that it can not read and says nothing about it.
+func TestKeptCommandsWaitForTheUpgradeOfTheServer(t *testing.T) {
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	l, err := net.Listen("tcp", "127.0.0.1:0") // An address where nothing listens any more.
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Address = l.Addr().String()
+	_ = l.Close()
+	if err := importHistory(t, "  1  2026-01-10T12:00:00+0000 for i in 1 2\ndo echo $i; done\n", "/down"); err == nil {
+		t.Fatal("the import should fail without a server")
+	}
+
+	imports := startOlderServer(t)
+	const direct = "  2  2026-01-10T12:00:01+0000 ls\n"
+	if err := importHistory(t, direct, "/old"); err != nil {
+		t.Fatal(err)
+	}
+	if got := imports(); !slices.Equal(got, []string{direct}) {
+		t.Errorf("an older server should get new commands only, got %q", got)
+	}
+	var log strings.Builder
+	conf.Log.SetOutput(&log)
+	defer conf.Log.SetOutput(os.Stderr)
+	conf.Operation, conf.QParams = conf.OP_QUERY, usersQuery.QParams
+	if _, err := clientStdout(t, ClientMode); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.String(); !strings.Contains(got, "1 commands") || !strings.Contains(got, "until you upgrade the server") {
+		t.Errorf("a query should tell what the command waits for, got %q", got)
+	}
+
+	startServer(t)
+	if err := importHistory(t, "  3  2026-01-10T12:00:02+0000 back\n", "/up"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: "%", Host: "%", Command: "%%", Format: conf.FORMAT_LOG})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "2026-01-10T12:00:00+0000 user@host [/down] for i in 1 2\ndo echo $i; done\n" +
+		"2026-01-10T12:00:02+0000 user@host [/up] back"
+	if string(got) != want {
+		t.Errorf("the command should arrive after the upgrade.\nWanted: %s\nGot   : %s", want, got)
 	}
 }

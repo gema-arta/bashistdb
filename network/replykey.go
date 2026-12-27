@@ -59,6 +59,7 @@ func encryptReply(m Message, key []byte) ([]byte, error) {
 // decryptReply is the reverse of encryptReply.
 func decryptReply(ctx context.Context, encrypted, key []byte) (Message, error) {
 	if m, ok, err := unseal(encrypted, key); ok {
+		m.sealed = true
 		return m, err
 	}
 	return decrypt(ctx, encrypted)

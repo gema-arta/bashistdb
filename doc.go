@@ -125,7 +125,7 @@ From your client machine run bashistdb in client mode:
 If the server can not be reached, the client keeps your commands in
 ~/.bashistdb.outbox-SERVER.sqlite3 and sends them after the next import that
 succeeds, usually your next command. Upgrade the server before the clients: older
-servers can not read some of the commands sent this way.
+servers can not read some of the commands sent this way, so they wait until you do.
 
 You may use a configuration file or environment variables to setup bashistdb.
 

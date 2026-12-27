@@ -47,9 +47,15 @@ func keep(msg Message) error {
 	return err
 }
 
-// sendKept sends the commands of the outbox, if there are any.
-func sendKept() error {
+// sendKept sends the commands of the outbox, if there are any, to the server
+// that sent this reply. Older servers skip entries that they can not read and
+// do not tell, so the commands wait until the server is upgraded.
+func sendKept(reply Message) error {
 	if _, err := os.Stat(conf.Outbox); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if !reply.sealed {
+		conf.Log.Info.Println("Not sending commands kept from before: the server is too old to read all of them.")
 		return nil
 	}
 	outbox, err := database.NewWithPath(conf.Outbox)
@@ -77,7 +83,7 @@ func sendKept() error {
 
 // tellAboutKept warns the user if the outbox holds commands. The prompt hides
 // the errors of its imports, so nobody else would.
-func tellAboutKept() {
+func tellAboutKept(olderServer bool) {
 	if _, err := os.Stat(conf.Outbox); err != nil {
 		return
 	}
@@ -92,6 +98,10 @@ func tellAboutKept() {
 		conf.Log.Info.Println("Could not read the outbox:", err)
 	}
 	if n > 0 {
-		conf.Log.Printf("%d commands did not reach the server yet. They wait in %s for the next import.", n, conf.Outbox)
+		until := "for the next import"
+		if olderServer {
+			until = "until you upgrade the server, which is too old to read all of them"
+		}
+		conf.Log.Printf("%d commands did not reach the server yet. They wait in %s %s.", n, conf.Outbox, until)
 	}
 }
