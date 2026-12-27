@@ -66,11 +66,11 @@ In order to set up your bash to log and report RFC3339 timestamps, run:
 Add to your ~/.bashrc (safe to source multiple times):
 
 	if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
-	    [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND="${PROMPT_COMMAND}"$'\n'
-	    export PROMPT_COMMAND="${PROMPT_COMMAND}"'BASHISTDB_RC=$? BASHISTDB_CMD=$(history 1)
-	[[ $BASHISTDB_CMD == "${BASHISTDB_SENT-}" ]] || (printf "%s\n" "$BASHISTDB_CMD" | BASHISTDB_PID=${BASHISTDB_SENT+$$} BASHISTDB_CWD=${BASHISTDB_LASTDIR-} bashistdb 2>/dev/null &)
+	    [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND=$'\n'"${PROMPT_COMMAND}"
+	    export PROMPT_COMMAND='BASHISTDB_RC=$? BASHISTDB_CMD=$(history 1)
+	[[ $BASHISTDB_CMD == "${BASHISTDB_SENT-}" ]] || (printf "%s\n" "$BASHISTDB_CMD" | BASHISTDB_PID=${BASHISTDB_SENT+$$} BASHISTDB_EXIT=${BASHISTDB_SENT+$BASHISTDB_RC} BASHISTDB_CWD=${BASHISTDB_LASTDIR-} bashistdb 2>/dev/null &)
 	BASHISTDB_SENT=$BASHISTDB_CMD BASHISTDB_LASTDIR=$PWD
-	[[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'
+	[[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'"${PROMPT_COMMAND}"
 	fi
 
 Add distinct timestamps to your current bash_history:

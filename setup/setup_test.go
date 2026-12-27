@@ -64,7 +64,7 @@ func TestPromptCommandStaysValid(t *testing.T) {
 			t.Errorf("PROMPT_COMMAND %q should stay valid with our command added: %v\n%s", existing, err, out)
 			continue
 		}
-		if got := string(out); !strings.HasPrefix(got, existing) || !strings.Contains(got, "BASHISTDB_PID=") {
+		if got := string(out); !strings.HasSuffix(got, existing) || !strings.Contains(got, "BASHISTDB_PID=") {
 			t.Errorf("PROMPT_COMMAND should hold %q and our command, got %q", existing, got)
 		}
 	}
@@ -245,5 +245,31 @@ for code in 0 1 130 0; do (exit $code) && :; eval "$PROMPT_COMMAND"; done`
 	out, err := exec.Command(bash, "--norc", "-c", script, "bash", bashrc).CombinedOutput()
 	if want := "0\n1\n130\n0\n"; err != nil || string(out) != want {
 		t.Errorf("what comes after us should see the exit code of the command, and nobody a new failure.\nWanted: %q\nGot   : %q, %v", want, out, err)
+	}
+}
+
+// Other commands of the prompt have exit codes too, so ours has to come first.
+func TestPromptCommandTellsHowTheCommandEnded(t *testing.T) {
+	bash := findBash(t)
+	bashrc := filepath.Join(t.TempDir(), "bashrc")
+	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const script = `
+history() { echo "$CMD"; }
+bashistdb() { echo "$CMD: $BASHISTDB_EXIT"; }
+PROMPT_COMMAND=true
+. "$1"
+prompt() { CMD=$1; (exit $2); eval "$PROMPT_COMMAND"; sleep 0.1; }
+prompt old 3
+prompt good 0
+prompt bad 2`
+	out, err := exec.Command(bash, "--norc", "-c", script, "bash", bashrc).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// The first prompt shows the last command of the history file, of another terminal.
+	if want := "old: \ngood: 0\nbad: 2\n"; string(out) != want {
+		t.Errorf("each command should come with its exit code, if known.\nWanted: %q\nGot   : %q", want, out)
 	}
 }

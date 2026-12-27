@@ -67,11 +67,11 @@ In order to set up your bash to log and report RFC3339 timestamps, run:
 Add to your ~/.bashrc (safe to source multiple times):
 
     if [[ "$PROMPT_COMMAND" != *"bashistdb"* ]]; then
-        [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND="${PROMPT_COMMAND}"$'\n'
-        export PROMPT_COMMAND="${PROMPT_COMMAND}"'BASHISTDB_RC=$? BASHISTDB_CMD=$(history 1)
-    [[ $BASHISTDB_CMD == "${BASHISTDB_SENT-}" ]] || (printf "%s\n" "$BASHISTDB_CMD" | BASHISTDB_PID=${BASHISTDB_SENT+$$} BASHISTDB_CWD=${BASHISTDB_LASTDIR-} bashistdb 2>/dev/null &)
+        [ -n "${PROMPT_COMMAND}" ] && PROMPT_COMMAND=$'\n'"${PROMPT_COMMAND}"
+        export PROMPT_COMMAND='BASHISTDB_RC=$? BASHISTDB_CMD=$(history 1)
+    [[ $BASHISTDB_CMD == "${BASHISTDB_SENT-}" ]] || (printf "%s\n" "$BASHISTDB_CMD" | BASHISTDB_PID=${BASHISTDB_SENT+$$} BASHISTDB_EXIT=${BASHISTDB_SENT+$BASHISTDB_RC} BASHISTDB_CWD=${BASHISTDB_LASTDIR-} bashistdb 2>/dev/null &)
     BASHISTDB_SENT=$BASHISTDB_CMD BASHISTDB_LASTDIR=$PWD
-    [[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'
+    [[ $BASHISTDB_RC == 0 ]] || (exit $BASHISTDB_RC) && :'"${PROMPT_COMMAND}"
     fi
 
 Add distinct timestamps to your current bash_history:
@@ -209,11 +209,12 @@ come from the BASHISTDB_LISTEN environment variable or the configuration file.
 ### Session and Working Directory Tracking ###
 
 Bashistdb tracks which shell session (by PID) and working directory each command
-was run from. This is done via environment variables set in the PROMPT_COMMAND
-(handled automatically by `bashistdb -init`). A new terminal also sends the last command
-of your history file, in case the terminal where it ran was closed before it ended;
-where that was is not known. `-init` leaves a `~/.bashrc` alone that has
-these lines already; to update them, remove them and run it again.
+was run from, and its exit code. This is done via environment variables set in the
+PROMPT_COMMAND (handled automatically by `bashistdb -init`). A new terminal also sends the
+last command of your history file, in case the terminal where it ran was closed before it
+ended; where that was and how it ended is not known. `-init` leaves a `~/.bashrc` alone
+that has these lines already; to update them, e.g. for the exit codes, remove them and run
+it again.
 
 You can filter queries by session or working directory:
 
