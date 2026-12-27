@@ -69,3 +69,12 @@ func TestImportWithoutTimesFails(t *testing.T) {
 		}
 	}
 }
+
+func TestNegativeNumbersAreErrors(t *testing.T) {
+	for _, option := range []string{"-lastk", "-tail", "-topk", "-A", "-B", "-C"} {
+		out, log, code := bashistdb(t, "", option, "-2", "ls")
+		if code != 1 || out != "" || !strings.Contains(log, "can not be negative") {
+			t.Errorf("%s -2 should be an error, got exit code %d, stdout %.40q, stderr %.60q", option, code, out, log)
+		}
+	}
+}

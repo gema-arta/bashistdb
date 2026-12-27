@@ -186,6 +186,11 @@ func checkFlagCombination() error {
 		return errors.New("incompatible options: server and client")
 	}
 
+	// SQLite takes a negative limit for no limit.
+	if min(lastk, topk, afterContent, beforeContent, content) < 0 {
+		return errors.New("the number for -lastk, -topk, -A, -B or -C can not be negative")
+	}
+
 	if lastkSet && topkSet {
 		return errors.New("incompatible options: -lastk and -topk")
 	}
