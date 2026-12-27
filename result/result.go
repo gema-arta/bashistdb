@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	conf "github.com/andmarios/bashistdb/configuration"
 	"github.com/andmarios/bashistdb/internal/lazyregexp"
@@ -41,12 +42,15 @@ const (
 	FORMAT_EXPORT_S       = "%s %s %s %s %s %s"
 	FORMAT_EXPORT_ESC_S   = "%%%s %s %s %s %s %s %s" // All but the exit code and the datetime are percent-encoded
 	FORMAT_ROWS_S         = "%d"
-	FORMAT_RECENT_S       = "%s%-50s # rtime@ %s" // All lines but the last, the last line, the time
+	FORMAT_RECENT_S       = "%s%s # rtime@ %s" // The command, what fills its last line, the time
 )
 
 // EXPORT_VERSION goes up when the export format gets something that older
 // versions can not import. It started at 1 with the exit codes.
 const EXPORT_VERSION = 1
+
+// recentWidth is how wide the last line of a command is at least in FORMAT_RECENT.
+const recentWidth = 50
 
 // These switch the color of a terminal.
 const (
@@ -142,15 +146,16 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir, exitcode
 		f = fmt.Sprintf(FORMAT_ROWS_S, row)
 	case conf.FORMAT_RECENT:
 		at := datetime.Format("2006-01-02 15:04:05")
+		last := command[strings.LastIndexByte(command, '\n')+1:]
+		fill := strings.Repeat(" ", max(0, recentWidth-utf8.RuneCountInString(last)))
 		if r.color {
 			at = yellow + at + noColor
-		}
-		last := strings.LastIndexByte(command, '\n') + 1
-		f = fmt.Sprintf(FORMAT_RECENT_S, command[:last], command[last:], at)
-		if exitcode != "" {
-			if r.color && exitcode != "0" {
-				exitcode = red + exitcode + noColor
+			if exitcode != "" && exitcode != "0" {
+				command, exitcode = red+command+noColor, red+exitcode+noColor
 			}
+		}
+		f = fmt.Sprintf(FORMAT_RECENT_S, command, fill, at)
+		if exitcode != "" {
 			f += " exit " + exitcode
 		}
 	case conf.FORMAT_COMMAND_LINE:

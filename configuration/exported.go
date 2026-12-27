@@ -257,8 +257,8 @@ Available options:
         instance of bashistdb, while retaining user and host of each command.
         Format '`+FORMAT_ROWS+`' can be used for advanced delete operations.
         Format '`+FORMAT_RECENT+`' shows next to each command when it ran and, if it
-        is known, its exit code. The time is yellow and an exit code other than 0
-        is red, unless the output goes to a file or another program.
+        is known, its exit code. The time is yellow and commands with an exit code
+        other than 0 are red, unless the output goes to a file or another program.
         Default: `+FORMAT_DEFAULT+`
 
     -save

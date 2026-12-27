@@ -112,24 +112,24 @@ func TestRecentShowsTheTimeNextToTheCommand(t *testing.T) {
 }
 
 func TestRecentShowsHowTheCommandEnded(t *testing.T) {
-	const line = "make                                               # rtime@ 2026-01-10 12:00:00"
-	for _, test := range []struct{ exitcode, want, colored string }{
-		{"", "", ""}, // Not known
-		{"0", " exit 0", " exit 0"},
-		{"2", " exit 2", " exit \x1b[31m2\x1b[0m"},
-		{"130", " exit 130", " exit \x1b[31m130\x1b[0m"},
+	const at, atColored = " # rtime@ 2026-01-10 12:00:00", " # rtime@ \x1b[33m2026-01-10 12:00:00\x1b[0m"
+	pad, long := strings.Repeat(" ", 46), strings.Repeat("x", 60)
+	for _, test := range []struct{ command, exitcode, plain, colored string }{
+		{"make", "", "make" + pad + at, "make" + pad + atColored}, // Not known
+		{"make", "0", "make" + pad + at + " exit 0", "make" + pad + atColored + " exit 0"},
+		{"make", "2", "make" + pad + at + " exit 2", "\x1b[31mmake\x1b[0m" + pad + atColored + " exit \x1b[31m2\x1b[0m"},
+		{"мама", "130", "мама" + pad + at + " exit 130", "\x1b[31mмама\x1b[0m" + pad + atColored + " exit \x1b[31m130\x1b[0m"},
+		{long, "1", long + at + " exit 1", "\x1b[31m" + long + "\x1b[0m" + atColored + " exit \x1b[31m1\x1b[0m"},
+		{"if true\nmake", "1", "if true\nmake" + pad + at + " exit 1",
+			"\x1b[31mif true\nmake\x1b[0m" + pad + atColored + " exit \x1b[31m1\x1b[0m"},
 	} {
-		for _, color := range []bool{false, true} {
-			want := line + test.want
-			if color {
-				want = strings.Replace(line, "2026-01-10 12:00:00", "\x1b[33m2026-01-10 12:00:00\x1b[0m", 1) + test.colored
-			}
+		for color, want := range map[bool]string{false: test.plain, true: test.colored} {
 			var out bytes.Buffer
 			r := ForQuery(&out, conf.QueryParams{Format: conf.FORMAT_RECENT, Color: color})
-			r.AddRow(8, "user", "host", "make", "123", "/home", test.exitcode, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC))
+			r.AddRow(8, "user", "host", test.command, "123", "/home", test.exitcode, time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC))
 			r.End()
 			if out.String() != want {
-				t.Errorf("exit code %q, color %v:\nwanted %q\ngot    %q", test.exitcode, color, want, out.String())
+				t.Errorf("%q, exit code %q, color %v:\nwanted %q\ngot    %q", test.command, test.exitcode, color, want, out.String())
 			}
 		}
 	}
