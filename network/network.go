@@ -128,6 +128,9 @@ func ClientMode() error {
 		if err != nil {
 			return err
 		}
+		if err := database.CheckTimes(history); err != nil {
+			return err
+		}
 		msg := Message{Type: HISTORY, Payload: history, User: conf.User,
 			Hostname: conf.Hostname, ShellPID: os.Getenv("BASHISTDB_PID"),
 			Workdir: os.Getenv("BASHISTDB_CWD")}
@@ -267,7 +270,8 @@ func handleConn(conn *visitor, trust func() bool) {
 	case msg.Type == HISTORY:
 		r := bufio.NewReader(bytes.NewReader(msg.Payload))
 		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir)
-		if err != nil {
+		// Older clients would keep commands without times and send them forever.
+		if err != nil && !errors.Is(err, database.ErrNoTimes) {
 			conf.Log.Info.Println("ERROR:", err.Error())
 			result, failed = []byte(err.Error()), true
 		} else {

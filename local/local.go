@@ -20,6 +20,7 @@ package local
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -60,6 +61,9 @@ func Run() error {
 		shellpid := os.Getenv("BASHISTDB_PID")
 		workdir := os.Getenv("BASHISTDB_CWD")
 		stats, err := db.AddFromBuffer(r, conf.User, conf.Hostname, shellpid, workdir)
+		if errors.Is(err, database.ErrNoTimes) {
+			return err
+		}
 		if err != nil {
 			return fmt.Errorf("error while processing stdin: %w", err)
 		}

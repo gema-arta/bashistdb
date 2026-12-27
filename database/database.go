@@ -293,6 +293,24 @@ const (
 	writePause = 150 * time.Millisecond
 )
 
+// ErrNoTimes is the error of an import where no line starts an entry.
+var ErrNoTimes = errors.New("none of these commands has a time, so nothing was imported; " +
+	"try it in a terminal that was opened after `bashistdb -init`")
+
+// CheckTimes returns ErrNoTimes if nothing in the history can be imported.
+func CheckTimes(history []byte) error {
+	var err error
+	for line := range strings.Lines(string(history)) {
+		if _, kind := parseEntry(strings.TrimSuffix(line, "\n")); kind != otherLine {
+			return nil
+		}
+		if strings.TrimSpace(line) != "" {
+			err = ErrNoTimes
+		}
+	}
+	return err
+}
+
 // AddFromBuffer reads from a buffered Reader and scans for lines that match
 // history command's structure:
 //
@@ -332,6 +350,8 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 	stmt := tx.Stmt(d.insert)
 	var writing time.Time // When this transaction got the write lock
 	total, failed := 0, 0
+	var noTimes error // Until the first entry
+	entries := false
 	var once sync.Once
 
 	letOthersWrite := func() error {
@@ -402,6 +422,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 				return "", err
 			}
 			total++
+			entries, noTimes = true, nil
 		}
 		switch {
 		case kind == historyLine:
@@ -424,6 +445,9 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 			conf.Log.Info.Println("Couldn't decode line, unknown format. Skipping:", line)
 			total++
 			failed++
+			if !entries && strings.TrimSpace(line) != "" {
+				noTimes = ErrNoTimes
+			}
 		}
 	}
 	if err := flush(); err != nil {
@@ -433,7 +457,7 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir s
 		return "", fmt.Errorf("commit transaction: %w", err)
 	}
 	stats = fmt.Sprintf("Processed %d entries, successful %d, failed %d.", total, total-failed, failed)
-	return stats, nil
+	return stats, noTimes
 }
 
 // connLog serializes connection logging and hands out strictly increasing

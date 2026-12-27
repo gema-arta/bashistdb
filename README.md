@@ -92,8 +92,9 @@ readable by other users of the machine; `chmod 600 ~/.bashistdb.sqlite3` fixes t
 
 In local mode your history is stored on your computer.
 
-Import your current history. You can import it as many times as you want. It is
-very fast and only new lines will be added.
+Import your current history, in a terminal that you opened after `bashistdb -init`:
+older ones do not know when their commands ran. You can import it as many times as you
+want. It is very fast and only new lines will be added.
 
     $ history | bashistdb
 

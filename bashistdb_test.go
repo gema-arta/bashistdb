@@ -52,3 +52,20 @@ func TestWhereMessagesGo(t *testing.T) {
 		t.Errorf("the version should go to stdout, got exit code %d, stdout %.40q, stderr %.40q", code, out, log)
 	}
 }
+
+// This is what history prints in a terminal without HISTTIMEFORMAT.
+func TestImportWithoutTimesFails(t *testing.T) {
+	out, log, code := bashistdb(t, "    1  ls\n    2  make\n")
+	if code != 1 || out != "" || !strings.Contains(log, "nothing was imported") || !strings.Contains(log, "bashistdb -init") {
+		t.Errorf("it should fail and tell why, got exit code %d, stdout %q, stderr %q", code, out, log)
+	}
+	for name, history := range map[string]string{
+		"nothing at all":        "",
+		"an empty line":         "\n",
+		"a line without a time": "garbage\n    1  2026-01-10T12:00:00+0000 ls\n",
+	} {
+		if out, log, code := bashistdb(t, history); code != 0 || out != "" || log != "" {
+			t.Errorf("%s: there is nothing to complain about, got exit code %d, stdout %q, stderr %q", name, code, out, log)
+		}
+	}
+}

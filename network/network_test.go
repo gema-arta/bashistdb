@@ -415,3 +415,20 @@ func TestQueryTellsAboutCommandsThatWait(t *testing.T) {
 		t.Errorf("nothing waits any longer, got %q, %v", got, err)
 	}
 }
+
+func TestClientRefusesHistoryWithoutTimes(t *testing.T) {
+	setServerDB(t)
+	startServer(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	const history = "    1  ls\n    2  make\n"
+	if err := importHistory(t, history, "/"); !errors.Is(err, database.ErrNoTimes) {
+		t.Errorf("the import should fail for the lack of times, got %v", err)
+	}
+	if _, err := os.Stat(conf.Outbox); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("there is nothing to keep for later, got %v", err)
+	}
+	// An older client sends it, and would send it again and again if that was an error.
+	if _, err := exchange(Message{Type: HISTORY, Payload: []byte(history), User: "user", Hostname: "host"}); err != nil {
+		t.Errorf("the server should reply to it as before, got %v", err)
+	}
+}
