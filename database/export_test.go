@@ -26,6 +26,9 @@ func TestExportRoundTrip(t *testing.T) {
 		{"user", "host", "ends with a newline\n", "", "", ""},
 		{"john.doe", "host", "ls", "", "", "1"},
 		{"DOMAIN\\John Doe", "my host", "echo привет", "42", "/tmp/новая папка", "255"},
+		{"γιώργος", "host", "echo γεια σου κόσμε", "42", "/tmp/νέος φάκελος", ""},
+		{"გიორგი", "ჩემი კომპიუტერი", "echo გამარჯობა მსოფლიო", "42", "/tmp/ახალი საქაღალდე", "0"},
+		{"Արամ", "host", "echo բարև\necho աշխարհ", "42", "/tmp/նոր թղթապանակ", "1"},
 		{"%", "%41", "ls", "", "", ""},
 	}
 	for i, r := range records {
@@ -44,7 +47,7 @@ func TestExportRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Processed 10 entries, successful 10, failed 0."; stats != want {
+	if want := "Processed 13 entries, successful 13, failed 0."; stats != want {
 		t.Errorf("wanted %q, got %q for:\n%s", want, stats, export)
 	}
 

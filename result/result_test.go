@@ -114,15 +114,24 @@ func TestRecentShowsTheTimeNextToTheCommand(t *testing.T) {
 func TestRecentShowsHowTheCommandEnded(t *testing.T) {
 	const at, atColored = " # rtime@ 2026-01-10 12:00:00", " # rtime@ \x1b[33m2026-01-10 12:00:00\x1b[0m"
 	pad, long := strings.Repeat(" ", 46), strings.Repeat("x", 60)
-	for _, test := range []struct{ command, exitcode, plain, colored string }{
+	tests := []struct{ command, exitcode, plain, colored string }{
 		{"make", "", "make" + pad + at, "make" + pad + atColored}, // Not known
 		{"make", "0", "make" + pad + at + " exit 0 ✅", "make" + pad + atColored + " exit 0 ✅"},
 		{"make", "2", "make" + pad + at + " exit 2 ❌", "\x1b[31mmake\x1b[0m" + pad + atColored + " exit \x1b[31m2\x1b[0m ❌"},
-		{"мама", "130", "мама" + pad + at + " exit 130 ❌", "\x1b[31mмама\x1b[0m" + pad + atColored + " exit \x1b[31m130\x1b[0m ❌"},
+		{"make", "130", "make" + pad + at + " exit 130 ❌", "\x1b[31mmake\x1b[0m" + pad + atColored + " exit \x1b[31m130\x1b[0m ❌"},
 		{long, "1", long + at + " exit 1 ❌", "\x1b[31m" + long + "\x1b[0m" + atColored + " exit \x1b[31m1\x1b[0m ❌"},
 		{"if true\nmake", "1", "if true\nmake" + pad + at + " exit 1 ❌",
 			"\x1b[31mif true\nmake\x1b[0m" + pad + atColored + " exit \x1b[31m1\x1b[0m ❌"},
-	} {
+	}
+	// Four letters each, but not four bytes: Russian, Greek, Georgian and Armenian.
+	for _, mother := range []string{"мама", "μαμά", "დედა", "մայր"} {
+		test := tests[2] // That of make
+		test.command = mother
+		test.plain = strings.Replace(test.plain, "make", mother, 1)
+		test.colored = strings.Replace(test.colored, "make", mother, 1)
+		tests = append(tests, test)
+	}
+	for _, test := range tests {
 		for color, want := range map[bool]string{false: test.plain, true: test.colored} {
 			var out bytes.Buffer
 			r := ForQuery(&out, conf.QueryParams{Format: conf.FORMAT_RECENT, Color: color})

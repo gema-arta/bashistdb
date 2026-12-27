@@ -20,6 +20,13 @@ func TestDamerauLevenshtein(t *testing.T) {
 		{"kitten", "sitting", 3},
 		{"привет", "привте", 1}, // Unicode transposition (runes, not bytes)
 		{"тест", "текст", 1},    // Unicode insertion
+		{"κόσμος", "κόμσος", 1}, // Greek
+		{"μέρα", "ημέρα", 1},
+		{"გამარჯობა", "გამარჯბოა", 1}, // Georgian
+		{"დედა", "დეიდა", 1},
+		{"მამა", "დედა", 3},
+		{"աշխարհ", "աշխրահ", 1}, // Armenian
+		{"հայ", "հայր", 1},
 	}
 	for _, tt := range tests {
 		got := damerauLevenshtein(tt.a, tt.b)
@@ -63,6 +70,10 @@ func TestScoreTokenAgainstWord(t *testing.T) {
 		{"commit", "com", false, "one more missing"},
 		{"commit", "cxommixt", true, "as many characters too many as allowed"},
 		{"xgti", "git", false, "short words allow for a single edit"},
+		{"ΚΌΣΜΟΣ", "κόσμος", true, "Greek capitals; the last letter has a form of its own"},
+		{"ᲒᲐᲛᲐᲠᲯᲝᲑᲐ", "გამარჯობა", true, "Georgian capitals"},
+		{"ՀԱՅՐ", "հայր", true, "Armenian capitals"},
+		{"კატა", "კარი", false, "two letters differ, though most bytes are the same"},
 	}
 	for _, tt := range tests {
 		_, ok := scoreTokenAgainstWord(tt.token, tt.word)
@@ -106,6 +117,10 @@ func TestScore(t *testing.T) {
 		{"ops", "ag topics", false},                  // should NOT match (not a word match)
 		{"ops", "gcloud projects list", false},       // should NOT match
 		{"привте", "echo привет мир", true},          // Cyrillic typo tolerance
+		{"κόμσε", "echo γεια σου κόσμε", true},       // Greek
+		{"გამარჯბოა", "echo გამარჯობა მსოფლიო", true}, // Georgian
+		{"աշխրահ", "echo բարև աշխարհ", true},          // Armenian
+		{"κόσμε", "echo привет мир", false},
 	}
 	for _, tt := range tests {
 		score, matched := matchOne(tt.pattern, tt.target)
