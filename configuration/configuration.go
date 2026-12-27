@@ -158,6 +158,12 @@ func parseCustomFlags() {
 	}
 }
 
+// isTerminal tells a terminal from a file or a pipe.
+func isTerminal(f *os.File) bool {
+	stats, err := f.Stat()
+	return err == nil && stats.Mode()&os.ModeCharDevice != 0
+}
+
 // optionIn returns the first of the arguments that is one of our options.
 func optionIn(args []string) string {
 	for _, arg := range args {
@@ -299,6 +305,7 @@ func setOpAndQParams() error {
 			strings.Join(slices.Sorted(maps.Keys(availableFormats)), ", "))
 	}
 	QParams.Format = format
+	QParams.Color = isTerminal(os.Stdout)
 
 	switch uniqueSet {
 	case true:

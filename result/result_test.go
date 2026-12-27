@@ -83,3 +83,42 @@ func TestExportEscapesOnlyWhenNeeded(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentShowsTheTimeNextToTheCommand(t *testing.T) {
+	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.FixedZone("", 2*3600)) // As the clock showed it there.
+	long := strings.Repeat("x", 60)
+	for _, test := range []struct{ name, command, want string }{
+		{"short", "bashistdb --help", "bashistdb --help                                   # rtime@ 2026-01-10 12:00:00"},
+		{"not ASCII", "grep № prices | sort", "grep № prices | sort                               # rtime@ 2026-01-10 12:00:00"},
+		{"long", long, long + " # rtime@ 2026-01-10 12:00:00"},
+		{"many lines", "for i in 1 2\ndo ls; done", "for i in 1 2\ndo ls; done                                        # rtime@ 2026-01-10 12:00:00"},
+	} {
+		for _, color := range []bool{false, true} {
+			want := test.want
+			if color {
+				want = strings.Replace(want, "2026-01-10 12:00:00", "\x1b[33m2026-01-10 12:00:00\x1b[0m", 1)
+			}
+			var out bytes.Buffer
+			r := ForQuery(&out, conf.QueryParams{Format: conf.FORMAT_RECENT, Color: color})
+			r.AddRow(8, "user", "host", test.command, "123", "/home", at)
+			r.End()
+			if out.String() != want {
+				t.Errorf("%s, color %v:\nwanted %q\ngot    %q", test.name, color, want, out.String())
+			}
+		}
+	}
+}
+
+// Other formats go to files and programs, and have no colors.
+func TestOnlyRecentHasColors(t *testing.T) {
+	for _, format := range []string{conf.FORMAT_ALL, conf.FORMAT_BASH_HISTORY, conf.FORMAT_COMMAND_LINE, conf.FORMAT_EXPORT,
+		conf.FORMAT_JSON, conf.FORMAT_LOG, conf.FORMAT_ROWS, conf.FORMAT_TIMESTAMP} {
+		var out bytes.Buffer
+		r := ForQuery(&out, conf.QueryParams{Format: format, Color: true})
+		r.AddRow(8, "user", "host", "ls", "123", "/home", time.Now())
+		r.End()
+		if strings.Contains(out.String(), "\x1b") {
+			t.Errorf("%s should have no colors, got %q", format, out.String())
+		}
+	}
+}

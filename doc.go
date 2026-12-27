@@ -94,6 +94,12 @@ Perform a query:
 
 	$ bashistdb <SEARCH TERM>
 
+See when your last commands ran. On a terminal the time is yellow:
+
+	$ bashistdb -lastk 2 -f recent
+	cd ~                                               # rtime@ 2026-01-10 12:00:00
+	ls                                                 # rtime@ 2026-01-10 12:00:05
+
 Restore your history file, percent sign (%) acts as wildcard for the query:
 
 	$ bashistdb -format restore % > ~/.bash_history

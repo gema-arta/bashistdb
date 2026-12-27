@@ -41,6 +41,13 @@ const (
 	FORMAT_EXPORT_S       = "%s %s %s %s %s %s"
 	FORMAT_EXPORT_ESC_S   = "%% %s %s %s %s %s %s" // All but the datetime are percent-encoded
 	FORMAT_ROWS_S         = "%d"
+	FORMAT_RECENT_S       = "%s%-50s # rtime@ %s" // All lines but the last, the last line, the time
+)
+
+// These switch the color of a terminal.
+const (
+	yellow  = "\x1b[33m"
+	noColor = "\x1b[0m"
 )
 
 // A Result is used to store the formatted output of a query.
@@ -50,6 +57,7 @@ type Result struct {
 	out     Writer
 	written *bool // we use this to work around json not accepting a trailing comma
 	format  string
+	color   bool
 	digits  *int // we use this to set the width of the count column to that of the first result (max)
 }
 
@@ -73,6 +81,13 @@ func New(out Writer, format string) *Result {
 	w := false
 	d := 0
 	return &Result{out: out, written: &w, format: format, digits: &d}
+}
+
+// ForQuery returns a new Result for the output of a query.
+func ForQuery(out Writer, qp conf.QueryParams) *Result {
+	r := New(out, qp.Format)
+	r.color = qp.Color
+	return r
 }
 
 // A rowJSON is an internal struct to use with json.Marshal
@@ -120,6 +135,13 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir string, d
 		f = exportEntry(user, host, command, shellpid, workdir, datetime.Format(RFC3339alt))
 	case conf.FORMAT_ROWS:
 		f = fmt.Sprintf(FORMAT_ROWS_S, row)
+	case conf.FORMAT_RECENT:
+		at := datetime.Format("2006-01-02 15:04:05")
+		if r.color {
+			at = yellow + at + noColor
+		}
+		last := strings.LastIndexByte(command, '\n') + 1
+		f = fmt.Sprintf(FORMAT_RECENT_S, command[:last], command[last:], at)
 	case conf.FORMAT_COMMAND_LINE:
 		fallthrough
 	default:

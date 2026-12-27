@@ -53,6 +53,7 @@ const (
 	FORMAT_JSON         = "json"
 	FORMAT_EXPORT       = "export"
 	FORMAT_ROWS         = "rows"
+	FORMAT_RECENT       = "recent"
 	FORMAT_DEFAULT      = FORMAT_COMMAND_LINE
 )
 
@@ -65,6 +66,7 @@ var availableFormats = map[string]bool{
 	FORMAT_JSON:         true,
 	FORMAT_EXPORT:       true,
 	FORMAT_ROWS:         true,
+	FORMAT_RECENT:       true,
 }
 
 // Run Modes, you may only add entries at the end.
@@ -105,6 +107,7 @@ type QueryParams struct {
 	Session       string // Filter by shell PID
 	Workdir       string // Filter by working directory
 	Fuzzy         bool   // Fuzzy search mode
+	Color         bool   // The output goes to a terminal, so it may have colors
 }
 
 // Available query types
@@ -247,11 +250,13 @@ Available options:
         How to format query output. Available types are:
         `+FORMAT_ALL+", "+FORMAT_BASH_HISTORY+", "+FORMAT_COMMAND_LINE+
 		", "+FORMAT_JSON+", "+FORMAT_LOG+", "+FORMAT_TIMESTAMP+", "+
-		FORMAT_EXPORT+", "+FORMAT_ROWS+`
+		FORMAT_EXPORT+", "+FORMAT_ROWS+", "+FORMAT_RECENT+`
         Format '`+FORMAT_BASH_HISTORY+`' can be used to restore your history file.
         Format '`+FORMAT_EXPORT+`' can be used to pipe your history to another
         instance of bashistdb, while retaining user and host of each command.
         Format '`+FORMAT_ROWS+`' can be used for advanced delete operations.
+        Format '`+FORMAT_RECENT+`' shows next to each command when it ran. The time
+        is yellow, unless the output goes to a file or another program.
         Default: `+FORMAT_DEFAULT+`
 
     -save

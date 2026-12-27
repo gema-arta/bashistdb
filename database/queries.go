@@ -141,7 +141,7 @@ func (d Database) LastK(out result.Writer, qp conf.QueryParams) error {
 	}
 	defer func() { _ = rows.Close() }()
 
-	res := result.New(out, qp.Format)
+	res := result.ForQuery(out, qp)
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
@@ -204,7 +204,7 @@ func (d Database) DefaultQuery(out result.Writer, qp conf.QueryParams) error {
 	}
 	defer func() { _ = rows.Close() }()
 
-	res := result.New(out, qp.Format)
+	res := result.ForQuery(out, qp)
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
@@ -247,7 +247,7 @@ func (d Database) regexQuery(out result.Writer, qp conf.QueryParams) error {
 		return fmt.Errorf("rows iteration error in regexQuery: %w", err)
 	}
 
-	res := result.New(out, qp.Format)
+	res := result.ForQuery(out, qp)
 	if err := d.addRows(res, matches); err != nil {
 		return err
 	}
@@ -519,7 +519,7 @@ func (d Database) ContentQuery(out result.Writer, qp conf.QueryParams) error {
 	}
 	defer func() { _ = stmt.Close() }()
 
-	res := result.New(out, qp.Format)
+	res := result.ForQuery(out, qp)
 	for i, group := range groups {
 		if i > 0 {
 			res.Separate()
@@ -657,7 +657,7 @@ func (d Database) FuzzyQuery(out result.Writer, qp conf.QueryParams) error {
 	for i, m := range matches {
 		best[i] = ids[m.Index]
 	}
-	res := result.New(out, qp.Format)
+	res := result.ForQuery(out, qp)
 	if err := d.addRows(res, best); err != nil {
 		return err
 	}
