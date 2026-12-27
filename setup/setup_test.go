@@ -226,3 +226,22 @@ N=3 CMD=$'for i in 1 2\ndo echo $i; done'; prompt; prompt`
 		t.Errorf("each command should be sent as it is, and once.\nWanted: %q\nGot   : %q", want, out)
 	}
 }
+
+func TestPromptCommandKeepsTheExitCode(t *testing.T) {
+	bash := findBash(t)
+	bashrc := filepath.Join(t.TempDir(), "bashrc")
+	if err := os.WriteFile(bashrc, []byte(appendLines), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const script = `
+history() { echo "$RANDOM"; }
+bashistdb() { cat >/dev/null; }
+PROMPT_COMMAND=
+. "$1"
+PROMPT_COMMAND="$PROMPT_COMMAND"$'\n''echo $?'
+for code in 0 1 130 0; do (exit $code); eval "$PROMPT_COMMAND"; done`
+	out, err := exec.Command(bash, "--norc", "-c", script, "bash", bashrc).CombinedOutput()
+	if want := "0\n1\n130\n0\n"; err != nil || string(out) != want {
+		t.Errorf("what comes after us should see the exit code of the command.\nWanted: %q\nGot   : %q, %v", want, out, err)
+	}
+}
