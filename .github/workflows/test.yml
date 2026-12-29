@@ -13,14 +13,19 @@ env:
 
 jobs:
   test:
-    name: ${{ matrix.runner }}${{ matrix.tags && ', lowmem' }}
+    name: ${{ matrix.runner }}${{ matrix.tags && ', lowmem' }}${{ matrix.then && ', both variants' }}
     strategy:
       fail-fast: false # The other systems tell where else it fails.
       matrix:
-        # Intel, because GitHub has too few arm64 Macs: jobs for macos-latest are
-        # cancelled after 15 minutes without a runner. Switch back when it has more.
-        runner: [ubuntu-latest, macos-15-intel, windows-latest]
+        runner: [ubuntu-latest, windows-latest]
         tags: ["", lowmem]
+        # GitHub has too few Macs: a job that gets none within 15 minutes is cancelled,
+        # and that fails the run. So one job tests both variants. Of the arm64 Macs
+        # (macos-latest) there are even fewer. Switch back when there are enough.
+        include:
+          - runner: macos-15-intel
+            tags: ""
+            then: lowmem
 
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -35,3 +40,7 @@ jobs:
 
       - name: Test
         run: go test -race -tags=${{ matrix.tags }} ./...
+
+      - name: Test ${{ matrix.then }}
+        if: ${{ !cancelled() && matrix.then }}
+        run: go test -race -tags=${{ matrix.then }} ./...

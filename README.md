@@ -293,6 +293,9 @@ CI/CD
 CI runs automatically on every push to `master` and on pull requests. It checks formatting,
 runs `go vet`, `golangci-lint`, `govulncheck`, and builds both standard and lowmem variants.
 The tests run with the race detector on Linux, macOS and Windows, for both variants.
+GitHub has few Macs to offer at the moment. So there is one job for macOS, on an Intel
+Mac, and it is cancelled if it gets none within 15 minutes. That fails the run, but it is
+not a failed test. Nothing is tested on arm64 for now.
 
 Tagged releases (`v*`) have to pass the same tests first. They produce cross-platform
 binaries for Linux (amd64, arm64), macOS (amd64, arm64), and Windows (amd64) — each in
