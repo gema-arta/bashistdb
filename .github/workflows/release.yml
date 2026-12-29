@@ -42,7 +42,7 @@ jobs:
             suffix: ""
           - goos: darwin
             goarch: arm64
-            runner: macos-15-intel # Go tells clang the architecture. See test.yml for why not macos-latest.
+            runner: macos-latest
             cc: clang
             setup: ""
             suffix: ""

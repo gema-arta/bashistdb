@@ -20,10 +20,9 @@ jobs:
         runner: [ubuntu-latest, windows-latest]
         tags: ["", lowmem]
         # GitHub has too few Macs: a job that gets none within 15 minutes is cancelled,
-        # and that fails the run. So one job tests both variants. Of the arm64 Macs
-        # (macos-latest) there are even fewer. Switch back when there are enough.
+        # and that fails the run. So one job tests both variants.
         include:
-          - runner: macos-15-intel
+          - runner: macos-latest
             tags: ""
             then: lowmem
 
