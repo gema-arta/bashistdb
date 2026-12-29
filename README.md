@@ -301,7 +301,7 @@ in an emulator (QEMU), so we can not tell how fast they are.
 Musl is slower because its functions for strings, like `strcspn` and `memcmp`, are simple. We
 looked for something better, but there is no clear choice:
 
-- uClibc-ng works too. It is slower than musl in searches and has to be built first.
+- uClibc-ng works too. It is slower than musl in searches, and Debian has no package of it.
 - dietlibc lacks what SQLite needs, so it does not compile.
 - LLVM libc is not complete yet, but it can replace parts of musl. With `libllvmlibc-22-dev`
   of Debian, `CGO_LDFLAGS='-L/usr/lib/llvm-22/lib -lllvmlibc' make static` makes a program
@@ -347,8 +347,8 @@ this was the fastest static program:
     $ CGO_CFLAGS="-O2 -fprofile-use=$PWD/bashistdb.profdata -Wno-backend-plugin" \
         make static-glibc STATIC_CC=clang
 
- For musl, clang needs a wrapper like `musl-gcc`. The sources
-of musl have one, `musl-clang`, but Debian and Ubuntu do not package it. If you have it, use
+For musl, clang needs a wrapper like `musl-gcc`. The sources of musl have one, `musl-clang`,
+but Debian and Ubuntu do not package it. If you have it, use
 `make static STATIC_CC=musl-clang`.
 
 Clang can also look for errors in the use of memory and for undefined behavior in C. With
