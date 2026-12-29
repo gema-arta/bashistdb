@@ -108,7 +108,7 @@ INSERT INTO history(rowid, user, host, command, datetime, shellpid, workdir) VAL
 // What the database above holds in terms of the current schema: ordered by
 // time, row ids kept, the second record of the same execution of make gone.
 const migrated22 = "00009 | 2026-01-10 08:00:00 +0000 UTC | user | host |  |  | plain\n" +
-	"00005 | 2026-01-10 05:30:00 -0330 -0330 | user | host |  |  | west\n" +
+	"00005 | 2026-01-10 05:30:00 -0330 | user | host |  |  | west\n" +
 	"00003 | 2026-01-10 12:00:00 +0000 UTC | user | host | 42 | /src | make"
 
 // squeeze drops the padding of the "all" format.

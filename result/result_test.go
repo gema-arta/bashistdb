@@ -64,6 +64,29 @@ func TestFormattedNonJSON(t *testing.T) {
 	}
 }
 
+// The zone of a stored time has no name, and Time.String repeats the offset in its place.
+func TestAllAndTimestampPrintTheOffsetOnce(t *testing.T) {
+	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.FixedZone("", 2*3600))
+	tests := []struct {
+		format string
+		at     time.Time
+		want   string
+	}{
+		{conf.FORMAT_ALL, at, "00001 | 2026-01-10 12:00:00 +0200 |       user |       host |    123 | /home | ls"},
+		{conf.FORMAT_TIMESTAMP, at, "2026-01-10 12:00:00 +0200: ls"},
+		{conf.FORMAT_TIMESTAMP, at.UTC(), "2026-01-10 10:00:00 +0000 UTC: ls"},
+	}
+	for _, test := range tests {
+		var out bytes.Buffer
+		r := New(&out, test.format)
+		r.AddRow(1, "user", "host", "ls", "123", "/home", "", test.at)
+		r.End()
+		if out.String() != test.want {
+			t.Errorf("%s:\nwanted %q\ngot    %q", test.format, test.want, out.String())
+		}
+	}
+}
+
 // Older versions read plain entries, so only what these can not hold is escaped.
 func TestExportEscapesOnlyWhenNeeded(t *testing.T) {
 	at := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)

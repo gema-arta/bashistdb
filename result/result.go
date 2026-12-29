@@ -73,6 +73,16 @@ type Result struct {
 // Golang's RFC3339 does not comply with all RFC3339 representations
 const RFC3339alt = "2006-01-02T15:04:05-0700"
 
+// timeString prints a time as Time.String does, except that the offset does
+// not appear a second time in place of a zone name that the zone lacks.
+func timeString(t time.Time) string {
+	layout := "2006-01-02 15:04:05.999999999 -0700"
+	if name, _ := t.Zone(); name != "" {
+		layout += " MST"
+	}
+	return t.Format(layout)
+}
+
 // A Writer takes the output of a Result. Both bytes.Buffer and bufio.Writer are
 // one. A Result does not look at its errors: the former has none and the latter
 // returns them from Flush.
@@ -125,11 +135,11 @@ func (r Result) AddRow(row int, user, host, command, shellpid, workdir, exitcode
 
 	switch r.format {
 	case conf.FORMAT_ALL:
-		f = fmt.Sprintf(FORMAT_ALL_S, row, datetime, user, host, shellpid, workdir, command)
+		f = fmt.Sprintf(FORMAT_ALL_S, row, timeString(datetime), user, host, shellpid, workdir, command)
 	case conf.FORMAT_BASH_HISTORY:
 		f = fmt.Sprintf(FORMAT_BASH_HISTORY_S, datetime.Unix(), command)
 	case conf.FORMAT_TIMESTAMP:
-		f = fmt.Sprintf(FORMAT_TIMESTAMP_S, datetime, command)
+		f = fmt.Sprintf(FORMAT_TIMESTAMP_S, timeString(datetime), command)
 	case conf.FORMAT_LOG:
 		f = fmt.Sprintf(FORMAT_LOG_S, datetime.Format(RFC3339alt), user, host, workdir, command)
 	case conf.FORMAT_JSON:
