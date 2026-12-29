@@ -321,9 +321,8 @@ clang with its tools (`clang` and `llvm` in Debian and Ubuntu) and run:
     $ make pgo TAGS=lowmem         # the lowmem version
     $ make pgo CLANG=clang-22      # with another version of clang
 
-This takes about a minute. It leaves the profile in `bashistdb.profraw` and
-`bashistdb.profdata`, and the made-up history, about 4MB, in the directory for temporary
-files.
+This takes about a minute and leaves the profile in `bashistdb.profraw` and
+`bashistdb.profdata`.
 
 You will notice it in searches of a long history, not at the prompt. Other flags alone, set
 with `CC=clang CGO_CFLAGS=-O3 make`, change less. These are the numbers of one x86-64

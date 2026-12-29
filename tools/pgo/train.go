@@ -43,8 +43,8 @@ func train() error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "history")
-	log.Println("The trial history stays in", dir)
 
 	var old bytes.Buffer
 	for i := range entries {
