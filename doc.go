@@ -57,6 +57,13 @@ fast as usual. It finds hosts with /etc/hosts and DNS only, so names like printe
 may not work. Updates of the system do not reach the C library inside: to get its fixes,
 build again. The README has more about it.
 
+With clang and llvm installed,
+
+	$ make pgo
+
+makes bashistdb-pgo. For it clang first counts what a trial run uses most, so searches of
+a long history take 15 to 20% less time. The README compares it with other builds.
+
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
 If you want to also import your current history, you need to add unique

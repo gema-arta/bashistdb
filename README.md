@@ -287,6 +287,51 @@ A static program has some limits:
 - Updates of the system do not reach the C library inside. To get its fixes, build again.
 - It can not load extensions of SQLite. Bashistdb does not use any.
 
+### Build with clang ###
+
+Bashistdb spends most of its time in SQLite, which is written in C. Usually gcc compiles
+it. Clang can make it faster if it knows which parts matter: `make pgo` builds SQLite,
+lets it work with a made-up history, and builds it again with what it learned. Install
+clang with its tools (`clang` and `llvm` in Debian and Ubuntu) and run:
+
+    $ make pgo                     # makes ./bashistdb-pgo
+    $ make pgo TAGS=lowmem         # the lowmem version
+    $ make pgo CLANG=clang-22      # with another version of clang
+
+This takes about a minute. It leaves the profile in `bashistdb.profraw` and
+`bashistdb.profdata`, and the made-up history, about 4MB, in the directory for temporary
+files.
+
+You will notice it in searches of a long history, not at the prompt. Other flags alone, set
+with `CC=clang CGO_CFLAGS=-O3 make`, change less. These are the numbers of one x86-64
+computer with clang 22 and 200,000 commands; clang 19 is about as fast:
+
+|                                   | gcc -O2, usual | clang -Os | clang -O2 | clang -O3 | make pgo |
+|-----------------------------------|---------------:|----------:|----------:|----------:|---------:|
+| Size of the program               |          6.4MB |     6.1MB |     6.5MB |     6.7MB |    6.4MB |
+| Storing a command from the prompt |          2.7ms |     2.8ms |     2.8ms |     2.8ms |    2.7ms |
+| Searching                         |           36ms |      36ms |      33ms |      32ms |     29ms |
+| The 20 most used commands         |           79ms |      81ms |      75ms |      77ms |     66ms |
+| Importing, processor time         |          1.13s |     1.23s |     1.16s |     1.13s |    1.05s |
+
+`-march=native` and ThinLTO were not faster than `-O3`.
+
+Clang makes static programs too, about as fast as those of gcc. With glibc inside use
+`make static STATIC_CC=clang`. For musl, clang needs a wrapper like `musl-gcc`. The sources
+of musl have one, `musl-clang`, but Debian and Ubuntu do not package it. If you have it, use
+`make static STATIC_CC=musl-clang`.
+
+Clang can also look for errors in the use of memory and for undefined behavior in C. With
+clang 19 and 22 all tests pass and there are no reports:
+
+    $ CC=clang go test -asan ./...    # invalid access and leaks
+    $ CC=clang go test -msan ./...    # use of uninitialized memory
+    $ CC=clang CGO_CFLAGS=-fsanitize=undefined CGO_LDFLAGS=-fsanitize=undefined \
+        go test -ldflags=-linkmode=external ./...
+
+Valgrind found no lost memory either when importing, searching and deleting. We tried all
+this on Linux with x86-64 only, and CI does none of it.
+
 CI/CD
 -----
 
