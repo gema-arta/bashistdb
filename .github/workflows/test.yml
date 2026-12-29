@@ -43,3 +43,22 @@ jobs:
       - name: Test ${{ matrix.then }}
         if: ${{ !cancelled() && matrix.then }}
         run: go test -race -tags=${{ matrix.then }} ./...
+
+  # With musl we use some functions for strings of our own, see internal/cstring. The
+  # Docker image has them too, so this is the image where the Dockerfile builds it.
+  musl:
+    name: alpine, musl
+    runs-on: ubuntu-latest
+    container: golang:1.27-alpine
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install C compiler
+        run: apk add --no-cache gcc musl-dev
+
+      # Without the right tag ./... would silently leave out internal/cstring. Its name
+      # makes this an error.
+      - name: Test
+        run: go test -tags=musl -ldflags=-extldflags=-static ./... ./internal/cstring

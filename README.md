@@ -282,8 +282,8 @@ x86-64 computer:
 
 A static program has some limits:
 
-- It is for Linux only, and CI does not build it. We use it on x86-64. For other processors
-  see below.
+- It is for Linux only. CI runs the tests with musl, but does not build it. We use it on
+  x86-64. For other processors see below.
 - It finds hosts with `/etc/hosts` and DNS only. Names that the system knows from
   elsewhere, like `printer.local`, may not work with `-r`. Use the address instead.
 - Updates of the system do not reach the C library inside. To get its fixes, build again.
@@ -374,6 +374,8 @@ The tests run with the race detector on Linux, macOS and Windows, for both varia
 The Mac has an arm64 processor, the others x86-64. GitHub has few Macs to offer at the
 moment. So there is one job for macOS, and it is cancelled if it gets none within 15
 minutes. That fails the run, but it is not a failed test.
+One more job tests the standard variant with musl, in the image that the Dockerfile builds
+with. Only there `internal/cstring` is in use.
 
 Tagged releases (`v*`) have to pass the same tests first. They produce cross-platform
 binaries for Linux (amd64, arm64), macOS (amd64, arm64), and Windows (amd64) — each in
