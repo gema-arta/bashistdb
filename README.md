@@ -305,9 +305,10 @@ looked for something better, but there is no clear choice:
 - dietlibc lacks what SQLite needs, so it does not compile.
 - LLVM libc is not complete yet, but it can replace parts of musl. With `libllvmlibc-22-dev`
   of Debian, `CGO_LDFLAGS='-L/usr/lib/llvm-22/lib -lllvmlibc' make static` makes a program
-  that searches as fast as the usual one. All tests pass, but take it as an experiment.
-- mimalloc instead of the `malloc` of glibc saves about 5% in searches, but each start takes
-  0.4ms longer, and there is one for each command at the prompt.
+  that searches nearly as fast as the usual one. All tests pass, but take it as an
+  experiment.
+- mimalloc instead of the `malloc` of glibc saves about 4% in searches, but each start takes
+  about 0.5ms longer, and there is one for each command at the prompt.
 
 ### Build with clang ###
 
