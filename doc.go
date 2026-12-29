@@ -52,10 +52,10 @@ distributions and in empty containers. To build one from source on Linux, instal
 
 	$ make static
 
-This makes bashistdb-static. Large imports take 10 to 20% longer with it, the rest is as
-fast as usual. It finds hosts with /etc/hosts and DNS only, so names like printer.local
-may not work. Updates of the system do not reach the C library inside: to get its fixes,
-build again. The README has more about it.
+This makes bashistdb-static, which is as fast as the usual program on x86-64. It finds
+hosts with /etc/hosts and DNS only, so names like printer.local may not work. Updates of
+the system do not reach the C library inside: to get its fixes, build again. The README
+has more about it.
 
 With clang and llvm installed,
 

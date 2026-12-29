@@ -8,6 +8,8 @@ static-glibc: STATIC_CC = gcc
 # They leave out what loads libraries at run time even in a static program: the
 # resolver and the user database of the C library, and extensions of SQLite.
 STATIC_TAGS = netgo,osusergo,sqlite_omit_load_extension
+# Faster functions for strings than those of musl, see internal/cstring
+static: STATIC_TAGS := $(STATIC_TAGS),musl
 # Which clang makes bashistdb-pgo. It has to come with its llvm-profdata.
 CLANG = clang
 

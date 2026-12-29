@@ -268,17 +268,17 @@ Linux with the same kind of processor. To build one from source, install musl
     $ make static TAGS=lowmem      # the lowmem version
     $ make static-glibc            # makes ./bashistdb-static-glibc
 
-The latter has glibc inside instead of musl and needs no musl. In daily use all of them are
-equally fast. With musl large imports take 10 to 20% longer, with glibc the program is
-larger. These are the numbers of one x86-64 computer:
+The latter has glibc inside instead of musl and needs no musl. All of them are about as fast
+as the usual program, but with glibc the program is larger. These are the numbers of one
+x86-64 computer:
 
 |                                   | usual | static, musl | static, glibc |
 |-----------------------------------|------:|-------------:|--------------:|
 | Size of the program               | 6.4MB |        6.4MB |         7.2MB |
-| Storing a command from the prompt | 2.7ms |        2.5ms |         2.5ms |
-| Searching 200,000 commands        |  38ms |         41ms |          34ms |
-| Importing 200,000 commands        |  1.2s |         1.4s |          1.2s |
-| Memory for this import            |  64MB |         58MB |          63MB |
+| Storing a command from the prompt | 2.6ms |        2.4ms |         2.4ms |
+| Searching 200,000 commands        |  34ms |         30ms |          31ms |
+| Importing 200,000 commands        | 1.38s |        1.37s |         1.35s |
+| Memory for this import            |  58MB |         51MB |          57MB |
 
 A static program has some limits:
 
@@ -298,15 +298,18 @@ We tried arm64, arm, 386, riscv64, ppc64le and s390x with clang 22 and glibc, an
 musl. All tests of the database pass and the output is the same as on x86-64. But this was
 in an emulator (QEMU), so we can not tell how fast they are.
 
-Musl is slower because its functions for strings, like `strcspn` and `memcmp`, are simple. We
-looked for something better, but there is no clear choice:
+The functions for strings of musl, like `strcspn` and `memcmp`, are simple and slow. So on
+x86-64 `make static` replaces four of them with those in `internal/cstring`, which use SSE2.
+Without them searches took 20% longer and large imports 10%. There are none for other
+processors, so `make static-glibc` may be the faster one there.
 
-- uClibc-ng works too. It is slower than musl in searches, and Debian has no package of it.
+We tried other C libraries too, but none is a better choice:
+
+- uClibc-ng is slower than musl in searches, and Debian has no package of it.
 - dietlibc lacks what SQLite needs, so it does not compile.
-- LLVM libc is not complete yet, but it can replace parts of musl. With `libllvmlibc-22-dev`
-  of Debian, `CGO_LDFLAGS='-L/usr/lib/llvm-22/lib -lllvmlibc' make static` makes a program
-  that searches nearly as fast as the usual one. All tests pass, but take it as an
-  experiment.
+- LLVM libc is not complete yet. It can replace the slow parts of musl
+  (`CGO_LDFLAGS='-L/usr/lib/llvm-22/lib -lllvmlibc' make static` with `libllvmlibc-22-dev` of
+  Debian), but on x86-64 this is not faster than `make static` alone.
 - mimalloc instead of the `malloc` of glibc saves about 4% in searches, but each start takes
   about 0.5ms longer, and there is one for each command at the prompt.
 
@@ -348,7 +351,7 @@ this was the fastest static program:
 
 For musl, clang needs a wrapper like `musl-gcc`. The sources of musl have one, `musl-clang`,
 but Debian and Ubuntu do not package it. If you have it, use
-`make static STATIC_CC=musl-clang`.
+`make static STATIC_CC=musl-clang`. With the profile this was just as fast.
 
 Clang can also look for errors in the use of memory and for undefined behavior in C. With
 clang 19 and 22 all tests pass and there are no reports:
