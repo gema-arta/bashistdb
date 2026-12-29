@@ -27,6 +27,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	conf "github.com/andmarios/bashistdb/configuration"
@@ -63,6 +64,9 @@ type Message struct {
 	// Reads is the version of the export format that the server can import; see
 	// result.EXPORT_VERSION. It comes with the replies.
 	Reads int
+	// KnowsNames tells that the server understands QueryParams.LiteralUser and
+	// LiteralHost. It comes with the replies.
+	KnowsNames bool
 
 	// These do not travel with the message.
 	id         int64 // Tells requests apart; see replay.go.
@@ -172,6 +176,9 @@ func ClientMode() error {
 		if err != nil {
 			return err
 		}
+		if !reply.KnowsNames {
+			tellAboutNames(conf.QParams)
+		}
 		out := bufio.NewWriter(os.Stdout)
 		_, _ = out.Write(reply.Payload)
 		_ = out.WriteByte('\n')
@@ -183,6 +190,22 @@ func ClientMode() error {
 		return errors.New("unknown function")
 	}
 	return nil
+}
+
+// tellAboutNames warns the user if an older server takes a name in the query for
+// a pattern.
+func tellAboutNames(qp conf.QueryParams) {
+	if qp.Type == conf.QUERY_ROW || qp.Type == conf.DELETE { // These go by the row id.
+		return
+	}
+	tell := func(name string, literal bool) {
+		if literal && strings.ContainsAny(name, "_%") {
+			conf.Log.Printf("The server is too old to look for the name %s only: _ and %% stand for any characters there. "+
+				"The result may have commands of others.", name)
+		}
+	}
+	tell(qp.User, qp.LiteralUser)
+	tell(qp.Host, qp.LiteralHost)
 }
 
 // dialTimeout is how long to wait for a server that does not answer. The system
@@ -322,7 +345,7 @@ func handleConn(conn *visitor, trust func() bool) {
 			msg.Type, msg.QParams.Command, msg.QParams.User, msg.QParams.Host, msg.QParams.Format)
 	}
 
-	reply := Message{Type: RESULT, Payload: output, Version: version.Version, Reads: result.EXPORT_VERSION}
+	reply := Message{Type: RESULT, Payload: output, Version: version.Version, Reads: result.EXPORT_VERSION, KnowsNames: true}
 	if msg.Type == HISTORY {
 		reply.Type = LOGINFO
 	}

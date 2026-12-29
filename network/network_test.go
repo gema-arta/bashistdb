@@ -676,3 +676,44 @@ func TestOlderServersDoNotCutCommands(t *testing.T) {
 		t.Errorf("the commands should arrive after the upgrade.\nWanted: %s\nGot   : %s", want, got)
 	}
 }
+
+// For older servers the user's own name is a pattern. They can not be told otherwise.
+func TestQueryTellsIfNamesArePatterns(t *testing.T) {
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	var log strings.Builder
+	conf.Log.SetOutput(&log)
+	defer conf.Log.SetOutput(os.Stderr)
+	query := func(qp conf.QueryParams) string {
+		t.Helper()
+		log.Reset()
+		qp.Command = "%"
+		conf.Operation, conf.QParams = conf.OP_QUERY, qp
+		if _, err := clientStdout(t, ClientMode); err != nil {
+			t.Fatal(err)
+		}
+		return log.String()
+	}
+	named := conf.QueryParams{Type: conf.QUERY, User: "web_1", Host: "host", LiteralUser: true, LiteralHost: true}
+	startOlderServer(t, true)
+	if got := query(named); !strings.Contains(got, "web_1") || !strings.Contains(got, "server is too old") {
+		t.Errorf("a query should tell that it may find commands of others, got %q", got)
+	}
+	same := conf.QueryParams{Type: conf.QUERY, User: "web_1", Host: "web_1", LiteralUser: true}
+	if got := query(same); !strings.Contains(got, "web_1") {
+		t.Errorf("the host has the same name but is a pattern; the query should still tell, got %q", got)
+	}
+	for name, qp := range map[string]conf.QueryParams{
+		"no wildcard": {Type: conf.QUERY, User: "web", Host: "host", LiteralUser: true, LiteralHost: true},
+		"a pattern":   {Type: conf.QUERY, User: "web_1", Host: "host", LiteralHost: true},
+		"a row id":    {Type: conf.QUERY_ROW, Kappa: 1, User: "web_1", Host: "host", LiteralUser: true, LiteralHost: true},
+	} {
+		if got := query(qp); got != "" {
+			t.Errorf("%s: there is nothing to tell, got %q", name, got)
+		}
+	}
+	startServer(t)
+	if got := query(named); got != "" {
+		t.Errorf("this server knows names, got %q", got)
+	}
+}
