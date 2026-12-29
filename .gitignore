@@ -1,4 +1,5 @@
 /bashistdb
 /bashistdb-static
+/bashistdb-static-glibc
 /bashistdb-pgo
 /bashistdb.prof*

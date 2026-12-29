@@ -266,10 +266,11 @@ Linux with the same kind of processor. To build one from source, install musl
 
     $ make static                  # makes ./bashistdb-static
     $ make static TAGS=lowmem      # the lowmem version
-    $ make static STATIC_CC=gcc    # with glibc inside instead of musl
+    $ make static-glibc            # makes ./bashistdb-static-glibc
 
-In daily use all of them are equally fast. With musl large imports take 10 to 20% longer,
-with glibc the program is larger. These are the numbers of one x86-64 computer:
+The latter has glibc inside instead of musl and needs no musl. In daily use all of them are
+equally fast. With musl large imports take 10 to 20% longer, with glibc the program is
+larger. These are the numbers of one x86-64 computer:
 
 |                                   | usual | static, musl | static, glibc |
 |-----------------------------------|------:|-------------:|--------------:|
@@ -317,7 +318,7 @@ computer with clang 22 and 200,000 commands; clang 19 is about as fast:
 `-march=native` and ThinLTO were not faster than `-O3`.
 
 Clang makes static programs too, about as fast as those of gcc. With glibc inside use
-`make static STATIC_CC=clang`. For musl, clang needs a wrapper like `musl-gcc`. The sources
+`make static-glibc STATIC_CC=clang`. For musl, clang needs a wrapper like `musl-gcc`. The sources
 of musl have one, `musl-clang`, but Debian and Ubuntu do not package it. If you have it, use
 `make static STATIC_CC=musl-clang`.
 
