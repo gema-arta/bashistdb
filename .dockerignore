@@ -3,6 +3,7 @@
 *.test
 *.db
 bashistdb
+bashistdb-static
 CLAUDE.md
 TEST_REVIEW.md
 testdata/

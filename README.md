@@ -51,10 +51,10 @@ A static program needs no libraries of the system, so it also runs on Alpine, on
 distributions and in empty containers. To build one from source on Linux, install musl
 (`musl-tools` in Debian and Ubuntu) and run:
 
-    $ CC=musl-gcc go build -tags netgo,osusergo,sqlite_omit_load_extension -ldflags='-s -w -extldflags=-static'
+    $ make static
 
-For the lowmem version add `,lowmem` to the tags. Without `CC=musl-gcc` the program uses
-glibc: it is 0.8MB larger then, but large imports take a fifth less time. Either way it
+This makes `bashistdb-static`. For the lowmem version add `TAGS=lowmem`. With
+`STATIC_CC=gcc` the program uses glibc: it is 0.8MB larger then, but large imports take a fifth less time. Either way it
 finds hosts with `/etc/hosts` and DNS only, so names like `printer.local` may not work.
 
 Bashistdb needs your history to be timestamped in order to work. It understands
