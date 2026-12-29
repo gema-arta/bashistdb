@@ -281,7 +281,7 @@ with glibc the program is larger. These are the numbers of one x86-64 computer:
 
 A static program has some limits:
 
-- It is for Linux only. We test it on x86-64, not on arm64.
+- It is for Linux only. We tried it on x86-64, not on arm64, and CI does not build it.
 - It finds hosts with `/etc/hosts` and DNS only. Names that the system knows from
   elsewhere, like `printer.local`, may not work with `-r`. Use the address instead.
 - Updates of the system do not reach the C library inside. To get its fixes, build again.
