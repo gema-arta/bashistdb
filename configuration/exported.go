@@ -109,6 +109,8 @@ type QueryParams struct {
 	Workdir       string // Filter by working directory
 	Fuzzy         bool   // Fuzzy search mode
 	Color         bool   // The output goes to a terminal, so it may have colors
+	LiteralUser   bool   // User is a name rather than a pattern
+	LiteralHost   bool   // Host is a name rather than a pattern
 }
 
 // Available query types

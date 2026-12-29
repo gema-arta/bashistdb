@@ -564,3 +564,27 @@ func compare(v exportedVars) error {
 	}
 	return nil
 }
+
+// The system may have an underscore in a name, while for -user and -host it is a wildcard.
+func TestOnlyFlagsArePatterns(t *testing.T) {
+	for _, tt := range []struct {
+		args       string
+		user, host bool // Whether they are literal
+	}{
+		{"ls", true, true},
+		{"-lastk 5", true, true},
+		{"-U test ls", false, true},
+		{"-host te_t ls", true, false},
+		{"-g ls", false, false},
+		{"-users", false, false},
+		{"-users -user te%", false, false},
+	} {
+		resetFlags(append([]string{"cmd"}, strings.Fields(tt.args)...)...)
+		if err := parse(); err != nil {
+			t.Fatalf("%q: %v", tt.args, err)
+		}
+		if QParams.LiteralUser != tt.user || QParams.LiteralHost != tt.host {
+			t.Errorf("%q: user %q should be literal: %v, host %q: %v", tt.args, QParams.User, tt.user, QParams.Host, tt.host)
+		}
+	}
+}

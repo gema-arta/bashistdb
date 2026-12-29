@@ -318,20 +318,22 @@ func setOpAndQParams() error {
 		QParams.Unique = false
 	}
 
-	QParams.User = user
+	// What the flags give is a pattern, what the system gives is a name.
+	QParams.User, QParams.LiteralUser = user, !userSet
 	if usersSet && !userSet { // simple users query should be global
-		QParams.User = "%"
+		QParams.User, QParams.LiteralUser = "%", false
 	}
 
-	QParams.Host = host
+	QParams.Host, QParams.LiteralHost = host, !hostSet
 	if usersSet && !hostSet { // simple users query should be global
-		QParams.Host = "%"
+		QParams.Host, QParams.LiteralHost = "%", false
 	}
 
 	// Check for global (search) flag
 	if Operation == OP_QUERY && globalSet {
 		// User, Hostname = "%", "%" // TODO: remove
 		QParams.User, QParams.Host = "%", "%"
+		QParams.LiteralUser, QParams.LiteralHost = false, false
 	}
 
 	// Query is the non flag os.Args parts.

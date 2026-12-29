@@ -2,6 +2,7 @@ package database
 
 import (
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +179,37 @@ func TestSearchesUnderstandPatternsAsLikeDoes(t *testing.T) {
 	}
 	if matches < 500 {
 		t.Errorf("only %d of the patterns match anything, that is no test", matches)
+	}
+}
+
+// The names of users and hosts may have the wildcards of LIKE in them.
+func TestSearchesTakeLiteralNames(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	names := []string{"web_1", "webX1", "web%1", `web\_1`, "Ünal_1", "ÜnalX1"}
+	for i, name := range names {
+		addRecord(t, db, name, "host", "command", time.Date(2026, 1, 10, 12, 0, i, 0, time.UTC), "", "", "")
+		addRecord(t, db, "user", name, "command", time.Date(2026, 1, 10, 13, 0, i, 0, time.UTC), "", "", "")
+	}
+	for i, name := range names {
+		user := conf.QueryParams{User: name, Host: "host", LiteralUser: true}
+		host := conf.QueryParams{User: "user", Host: name, LiteralHost: true}
+		for row, qp := range map[int]conf.QueryParams{2*i + 1: user, 2*i + 2: host} {
+			for _, qp.Type = range []string{conf.QUERY, conf.QUERY_LASTK, conf.QUERY_CONTENT, conf.QUERY_FUZZY} {
+				qp.Kappa, qp.Command, qp.Format = 9, "%", conf.FORMAT_ROWS
+				if qp.Type == conf.QUERY_FUZZY {
+					qp.Command = "command"
+				}
+				expectRows(t, db, name+", "+qp.Type, qp, strconv.Itoa(row))
+			}
+		}
+	}
+	expectRows(t, db, "a pattern", conf.QueryParams{Type: conf.QUERY, User: "web_1", Host: "host", Command: "%", Format: conf.FORMAT_ROWS}, "1,3,5")
+}
+
+func expectRows(t *testing.T, db Database, what string, qp conf.QueryParams, want string) {
+	t.Helper()
+	if got, err := db.RunQuery(qp); err != nil || string(got) != want {
+		t.Errorf("%s: wanted rows %s, got %s, %v", what, want, got, err)
 	}
 }

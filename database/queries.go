@@ -123,11 +123,20 @@ func likeToGlob(pattern string, escape bool) (glob string, needed bool) {
 	return b.String(), needed
 }
 
+// likeName is like for the name of a user or a host. If it is literal, it has no
+// wildcards. Either way the case of its letters does not matter.
+func likeName(column, name string, literal bool) (condition, arg string) {
+	if literal {
+		name = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(name)
+	}
+	return like(column, name, literal)
+}
+
 // searchFilter returns the condition for the user, the host, the session and
 // the working directory of a query, and its arguments.
 func searchFilter(qp conf.QueryParams) (condition string, args []interface{}) {
-	user, userArg := like("user", qp.User, false)
-	host, hostArg := like("host", qp.Host, false)
+	user, userArg := likeName("user", qp.User, qp.LiteralUser)
+	host, hostArg := likeName("host", qp.Host, qp.LiteralHost)
 	condition, args = user+" AND "+host, []interface{}{userArg, hostArg}
 	if qp.Session != "" {
 		condition += " AND shellpid = ?"
