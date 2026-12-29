@@ -370,24 +370,6 @@ const (
 var ErrNoTimes = errors.New("none of these commands has a time, so nothing was imported; " +
 	"try it in a terminal that was opened after `bashistdb -init`")
 
-// CheckTimes returns ErrNoTimes if nothing in the history can be imported.
-// fromPrompt tells that it is for AddFromPrompt.
-func CheckTimes(history []byte, fromPrompt bool) error {
-	var err error
-	for line := range strings.Lines(string(history)) {
-		if _, kind := parseEntry(strings.TrimSuffix(line, "\n")); kind != otherLine {
-			return nil
-		}
-		if strings.TrimSpace(line) != "" {
-			err = ErrNoTimes
-		}
-		if fromPrompt {
-			break // The other lines belong to a command that has no time.
-		}
-	}
-	return err
-}
-
 // AddFromBuffer reads from a buffered Reader and scans for lines that match
 // history command's structure:
 //

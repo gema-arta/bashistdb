@@ -2,6 +2,7 @@ package database
 
 import (
 	"bufio"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,4 +87,40 @@ func storedCommands(t *testing.T, db Database) (commands []string) {
 		commands = append(commands, c)
 	}
 	return commands
+}
+
+func TestSplit(t *testing.T) {
+	list := func(first int, commands ...string) string { return historyOf(noon, first, commands...) }
+	for name, tt := range map[string]struct {
+		history    string
+		fromPrompt bool
+		rest       string
+		commands   []string
+	}{
+		"nothing special":        {history: list(1, "ls", "cat <<E\nx\nE", "make"), rest: list(1, "ls", "cat <<E\nx\nE", "make")},
+		"nothing":                {},
+		"an empty line":          {history: "\n", rest: "\n"},
+		"no newline at the end":  {history: list(1, "ls") + "x", rest: list(1, "ls") + "x"},
+		"special ones":           {history: list(1, "ls") + list(2, withExport) + "\n" + list(3, withHistory) + list(4, "make"), rest: list(1, "ls") + list(4, "make"), commands: []string{list(2, withExport) + "\n", list(3, withHistory)}},
+		"from the prompt":        {history: list(1, withExport), fromPrompt: true, commands: []string{list(1, withExport)}},
+		"more from the prompt":   {history: list(1, "ls", withExport, "make"), fromPrompt: true, commands: []string{list(1, "ls", withExport, "make")}},
+		"usual, from the prompt": {history: list(1, "ls"), fromPrompt: true, rest: list(1, "ls")},
+	} {
+		rest, commands, err := Split([]byte(tt.history), tt.fromPrompt)
+		var got []string
+		for _, c := range commands {
+			got = append(got, string(c))
+		}
+		if err != nil || string(rest) != tt.rest || !slices.Equal(got, tt.commands) {
+			t.Errorf("%s:\nWanted: %q and %q\nGot   : %q and %q, %v", name, tt.rest, tt.commands, rest, got, err)
+		}
+	}
+	for name, history := range map[string]string{
+		"no times":                        "    1  ls\n    2  make\n",
+		"no time but a line that has one": "    1  cat <<E\nweb srv 2026-01-09T12:00:00+0000 started\nE\n",
+	} {
+		if _, _, err := Split([]byte(history), true); !errors.Is(err, ErrNoTimes) {
+			t.Errorf("%s: wanted %v, got %v", name, ErrNoTimes, err)
+		}
+	}
 }

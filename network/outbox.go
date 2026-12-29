@@ -30,6 +30,8 @@ import (
 // the outbox, and sends them after the next import that succeeds. Clients may
 // run at the same time, one for each prompt. If two of them send the same
 // commands, the server ignores the second copy.
+//
+// Commands that older servers would cut in pieces take the same way.
 
 // outboxBatch is how many commands of the outbox go in one message.
 const outboxBatch = 5000

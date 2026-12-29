@@ -239,6 +239,25 @@ func importHistory(t *testing.T, history, workdir string) error {
 // importFromShell is importHistory for a prompt that tells this shell.
 func importFromShell(t *testing.T, shellpid, history, workdir string) error {
 	t.Helper()
+	t.Setenv("BASHISTDB_PID", shellpid)
+	t.Setenv("BASHISTDB_CWD", workdir)
+	return importStdin(t, history)
+}
+
+// importByHand runs the client as people do: history | bashistdb
+func importByHand(t *testing.T, history string) error {
+	t.Helper()
+	for _, name := range []string{"BASHISTDB_PID", "BASHISTDB_CWD", "BASHISTDB_EXIT"} {
+		t.Setenv(name, "") // It brings back the old value in the end.
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return importStdin(t, history)
+}
+
+func importStdin(t *testing.T, history string) error {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "stdin")
 	if err := os.WriteFile(path, []byte(history), 0600); err != nil {
 		t.Fatal(err)
@@ -250,8 +269,6 @@ func importFromShell(t *testing.T, shellpid, history, workdir string) error {
 	stdin := os.Stdin
 	os.Stdin = f
 	defer func() { os.Stdin = stdin; _ = f.Close() }()
-	t.Setenv("BASHISTDB_PID", shellpid)
-	t.Setenv("BASHISTDB_CWD", workdir)
 	conf.User, conf.Hostname, conf.Operation = "user", "host", conf.OP_IMPORT
 	return ClientMode()
 }
@@ -608,5 +625,54 @@ func TestCommandOfThePromptStaysWhole(t *testing.T) {
 	}
 	if want := slices.Repeat([]string{"user@host " + command}, 4); !slices.Equal(got, want) {
 		t.Errorf("the outbox, the client, an older one and a new terminal should each give a whole command, got %q", got)
+	}
+}
+
+// Servers from before AddFromPrompt cut a command at a line that looks like an
+// entry. So such commands go in the export format, as soon as the server reads it.
+func TestOlderServersDoNotCutCommands(t *testing.T) {
+	const (
+		plain = "  1  2026-01-10T12:00:00+0000 ls\n"
+		whole = "  2  2026-01-10T12:00:01+0000 cat <<E\nweb srv 2026-01-09T12:00:00+0000 started\nE\n"
+		last  = "  3  2026-01-10T12:00:02+0000 make\n"
+		also  = "  4  2026-01-10T12:00:03+0000 echo '\n  1  2026-01-10T12:00:00+0000 rm x\n'\n"
+		exit  = "  5  2026-01-10T12:00:04+0000 exit\n"
+	)
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	imports := startOlderServer(t, true)
+	if err := importHistory(t, whole, "/src"); err != nil {
+		t.Fatal(err)
+	}
+	if err := importByHand(t, plain+whole+last+also+exit); err != nil {
+		t.Fatal(err)
+	}
+	if err := importHistory(t, plain, "/src"); err != nil {
+		t.Fatal(err)
+	}
+	// Such a prompt sends the latest three commands. Without the one in the
+	// middle, the numbers would not tell any more what belongs together.
+	if err := importHistory(t, plain+whole+last, "/src"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := imports(), []string{"", plain + last + exit, plain, ""}; !slices.Equal(got, want) {
+		t.Errorf("an older server should get only what it understands.\nWanted: %q\nGot   : %q", want, got)
+	}
+
+	startServer(t)
+	if err := importHistory(t, "  6  2026-01-10T12:00:05+0000 back\n", "/up"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.RunQuery(conf.QueryParams{Type: conf.QUERY, User: "%", Host: "%", Command: "%", Format: conf.FORMAT_LOG})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "2026-01-10T12:00:00+0000 user@host [/src] ls\n" +
+		"2026-01-10T12:00:01+0000 user@host [/src] cat <<E\nweb srv 2026-01-09T12:00:00+0000 started\nE\n" +
+		"2026-01-10T12:00:02+0000 user@host [/src] make\n" +
+		"2026-01-10T12:00:03+0000 user@host [] echo '\n  1  2026-01-10T12:00:00+0000 rm x\n'\n" +
+		"2026-01-10T12:00:05+0000 user@host [/up] back"
+	if string(got) != want {
+		t.Errorf("the commands should arrive after the upgrade.\nWanted: %s\nGot   : %s", want, got)
 	}
 }

@@ -19,6 +19,7 @@ package database
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"strings"
 )
@@ -145,4 +146,51 @@ func (l *lines) look(part string) {
 // only bash knows where a here-document or a quoted string ends.
 func (l *lines) canGoOn() bool {
 	return l.hereDoc || l.quotes[0]%2 == 1 || l.quotes[1]%2 == 1 || l.quotes[2]%2 == 1
+}
+
+// Split takes the commands out of a history that older servers cut in pieces,
+// because they have lines that look like entries. It returns the rest of the
+// history and these commands, each for AddFromPrompt. If nothing in the history
+// can be imported, the error is ErrNoTimes.
+func Split(history []byte, fromPrompt bool) (rest []byte, commands [][]byte, err error) {
+	in := lines{r: bufio.NewReader(bytes.NewReader(history)), fromPrompt: fromPrompt}
+	start, end := 0, 0 // Of the latest entry
+	copied := 0        // How much of the history is in rest or in commands
+	entries, special := false, false
+	finish := func() {
+		if special {
+			rest = append(rest, history[copied:start]...)
+			commands = append(commands, history[start:end])
+			copied = end
+		}
+		start, special = end, false
+	}
+	for {
+		next, disguised, ok := in.next()
+		if !ok {
+			break
+		}
+		if next.kind != otherLine {
+			finish()
+			entries = true
+		} else if strings.TrimSpace(next.text) != "" {
+			err = ErrNoTimes
+		}
+		special = special || disguised
+		end = min(end+len(next.text)+1, len(history)) // The last line may lack its newline.
+	}
+	finish()
+	if entries {
+		err = nil
+	}
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case commands == nil:
+		return history, nil, nil
+	case fromPrompt:
+		// The numbers have to stay complete.
+		return nil, [][]byte{history}, nil
+	}
+	return append(rest, history[copied:]...), commands, nil
 }

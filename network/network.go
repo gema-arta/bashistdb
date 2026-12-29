@@ -54,8 +54,6 @@ type Message struct {
 	ShellPID string
 	Workdir  string
 	ExitCode string // Empty if it is not known.
-	// FromPrompt tells what the prompt sends from other history; see database.AddFromPrompt.
-	FromPrompt bool
 	// ReplyKey is the key that a request brings along for its reply.
 	ReplyKey []byte
 	// Error marks a payload that is an error message rather than a result.
@@ -67,8 +65,9 @@ type Message struct {
 	Reads int
 
 	// These do not travel with the message.
-	id     int64 // Tells requests apart; see replay.go.
-	sealed bool  // Whether a reply was encrypted with the ReplyKey. Older servers do not do that.
+	id         int64 // Tells requests apart; see replay.go.
+	sealed     bool  // Whether a reply was encrypted with the ReplyKey. Older servers do not do that.
+	fromPrompt bool  // Whether the payload is for database.AddFromPrompt.
 }
 
 var db database.Database
@@ -139,12 +138,23 @@ func ClientMode() error {
 		}
 		// Only the prompt sets it. For the first command, it is empty.
 		shellpid, fromPrompt := os.LookupEnv("BASHISTDB_PID")
-		if err := database.CheckTimes(history, fromPrompt); err != nil {
+		rest, commands, err := database.Split(history, fromPrompt)
+		if err != nil {
 			return err
 		}
-		msg := Message{Type: HISTORY, Payload: history, User: conf.User,
-			Hostname: conf.Hostname, ShellPID: shellpid, FromPrompt: fromPrompt,
+		msg := Message{Type: HISTORY, Payload: rest, User: conf.User,
+			Hostname: conf.Hostname, ShellPID: shellpid, fromPrompt: fromPrompt,
 			Workdir: os.Getenv("BASHISTDB_CWD"), ExitCode: os.Getenv("BASHISTDB_EXIT")}
+		// The outbox sends commands in a format that no server misreads.
+		for _, command := range commands {
+			m := msg
+			m.Payload, m.fromPrompt = command, true
+			if err := keep(m); err != nil {
+				conf.Log.Info.Println("Could not use the outbox, so an older server may cut some commands:", err)
+				msg.Payload = history
+				break
+			}
+		}
 		reply, err := exchange(msg)
 		if err != nil {
 			if keepErr := keep(msg); keepErr != nil {
@@ -234,11 +244,11 @@ func exchange(msg Message) (Message, error) {
 	return reply, nil
 }
 
-// store adds the history of a message to a database.
+// store adds the history of a message to a database. What the message does not
+// tell a server matters for older clients only; see database.Split.
 func store(db database.Database, msg Message) (stats string, err error) {
 	add := db.AddFromBuffer
-	// Older clients do not tell, but only the prompt knows the shell.
-	if msg.FromPrompt || msg.ShellPID != "" {
+	if msg.fromPrompt || msg.ShellPID != "" { // Only the prompt knows the shell.
 		add = db.AddFromPrompt
 	}
 	r := bufio.NewReader(bytes.NewReader(msg.Payload))

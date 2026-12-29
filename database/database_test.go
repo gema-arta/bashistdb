@@ -659,9 +659,6 @@ func TestAddFromPromptKeepsCommandsWhole(t *testing.T) {
 		if _, err := db.AddFromPrompt(bufio.NewReader(strings.NewReader(noTime)), "user", "host", "42", "/", "0"); !errors.Is(err, ErrNoTimes) {
 			t.Errorf("%q: wanted %v, got %v", noTime, ErrNoTimes, err)
 		}
-		if err := CheckTimes([]byte(noTime), true); !errors.Is(err, ErrNoTimes) {
-			t.Errorf("%q: wanted %v, got %v", noTime, ErrNoTimes, err)
-		}
 	}
 	expectQuery(t, db, "nothing else should be stored", conf.QueryParams{Type: conf.QUERY, Command: "%", Format: conf.FORMAT_ROWS}, "1,2,3")
 }
