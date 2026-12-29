@@ -299,9 +299,9 @@ musl. All tests of the database pass and the output is the same as on x86-64. Bu
 in an emulator (QEMU), so we can not tell how fast they are.
 
 The functions for strings of musl, like `strcspn` and `memcmp`, are simple and slow. So on
-x86-64 `make static` replaces four of them with those in `internal/cstring`, which use SSE2.
-Without them searches took 20% longer and large imports 10%. There are none for other
-processors, so `make static-glibc` may be the faster one there.
+x86-64 `make static` and the Docker image replace four of them with those in
+`internal/cstring`, which use SSE2. Without them searches took 20% longer and large imports
+10%. There are none for other processors, so `make static-glibc` may be the faster one there.
 
 We tried other C libraries too, but none is a better choice:
 

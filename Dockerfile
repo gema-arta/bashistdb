@@ -7,7 +7,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 
-RUN go build -ldflags='-s -w -extldflags "-static"' -o /bashistdb .
+# The tag replaces slow functions of musl, see internal/cstring.
+RUN go build -tags musl -ldflags='-s -w -extldflags "-static"' -o /bashistdb .
 RUN mkdir /data
 
 FROM gcr.io/distroless/static:nonroot
