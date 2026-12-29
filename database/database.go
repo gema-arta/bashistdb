@@ -399,8 +399,7 @@ func CheckTimes(history []byte, fromPrompt bool) error {
 // the timestamp on its first line only; the lines that follow belong to that
 // command. Export entries do not continue that way: a line of an export that
 // matches no format may be a damaged entry as well as the rest of a command.
-// A line of a command that looks like an entry can not be told from one here;
-// see AddFromPrompt.
+// See lines for how to tell a line of a command that looks like an entry.
 //
 // Upon successful encounter it tries to store it to the database. It counts
 // the entries read and those failed to insert into the database —usually
@@ -414,9 +413,8 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir, 
 }
 
 // AddFromPrompt is AddFromBuffer for what the prompt sends: usually one command,
-// and always the output of the history command as it is. That numbers its entries
-// one by one, so any other line belongs to a command, even if it looks like an
-// entry. Input that people put together from files has no such order.
+// and always the output of the history command as it is. So any line that is not
+// the entry with the next number belongs to a command, whatever it looks like.
 func (d Database) AddFromPrompt(r *bufio.Reader, user, host, shellpid, workdir, exitcode string) (stats string, e error) {
 	return d.add(r, true, user, host, shellpid, workdir, exitcode)
 }
@@ -495,22 +493,13 @@ func (d Database) add(r *bufio.Reader, fromPrompt bool, user, host, shellpid, wo
 		return store(open)
 	}
 
-	for eof := false; !eof; {
-		line, err := r.ReadString('\n')
-		if err == io.EOF {
-			if line == "" {
-				break
-			}
-			eof = true
-		} else if err != nil {
-			return "", errors.New("Error while reading stdin: " + err.Error())
+	in := lines{r: r, fromPrompt: fromPrompt}
+	for {
+		next, _, ok := in.next()
+		if !ok {
+			break
 		}
-		line = strings.TrimSuffix(line, "\n")
-
-		e, kind := parseEntry(line)
-		if next := collecting && kind == historyLine && e.number == open.number+1; fromPrompt && total > 0 && !next {
-			kind = otherLine
-		}
+		line, kind := next.text, next.kind
 		if kind != otherLine {
 			if err := flush(); err != nil {
 				return "", err
@@ -520,12 +509,12 @@ func (d Database) add(r *bufio.Reader, fromPrompt bool, user, host, shellpid, wo
 		}
 		switch {
 		case kind == historyLine:
-			open = e
+			open = next.entry
 			open.user, open.host, open.shellpid, open.workdir, open.exitcode = user, host, shellpid, workdir, exitcode
 			collecting, blanks = true, 0
 		case kind == exportLine:
 			once.Do(func() { conf.Log.Info.Println("Bashistdb export format detected.") })
-			if err := store(e); err != nil {
+			if err := store(next.entry); err != nil {
 				return "", err
 			}
 		case collecting && line == "":
@@ -543,6 +532,9 @@ func (d Database) add(r *bufio.Reader, fromPrompt bool, user, host, shellpid, wo
 				noTimes = ErrNoTimes
 			}
 		}
+	}
+	if in.end != io.EOF {
+		return "", errors.New("Error while reading stdin: " + in.end.Error())
 	}
 	if err := flush(); err != nil {
 		return "", err
