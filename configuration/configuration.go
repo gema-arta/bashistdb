@@ -167,7 +167,7 @@ func isTerminal(f *os.File) bool {
 func optionIn(args []string) string {
 	for _, arg := range args {
 		name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if strings.HasPrefix(arg, "-") && flag.Lookup(name) != nil {
+		if strings.HasPrefix(arg, "-") && flag.Lookup(name) != nil || isGrepStyle(arg) {
 			return arg
 		}
 	}
@@ -410,27 +410,56 @@ func setParseFlags() {
 	for _, name := range []string{"k", "key"} {
 		flag.Lookup(name).DefValue = ""
 	}
+	preprocessGrepStyleFlags()
 	flag.Parse()
 }
 
 // preprocessGrepStyleFlags handles grep-style context flags (-A5, -B5, -C5)
 // It converts them to standard flag format (-A 5, -B 5, -C 5)
+// It leaves the query alone, and so it has to find out where that starts. For
+// this the flags need to be defined already.
 func preprocessGrepStyleFlags() {
+	args := os.Args[1:]
 	newArgs := []string{os.Args[0]} // Start with program name
 
-	for i := 1; i < len(os.Args); i++ {
-		arg := os.Args[i]
-
-		// Split grep-style context flags into flag and value: -A123, -B123, -C123
-		if len(arg) > 2 && arg[0] == '-' && strings.Contains("ABC", arg[1:2]) && strings.Trim(arg[2:], "0123456789") == "" {
+	for len(args) > 0 {
+		arg := args[0]
+		if len(arg) < 2 || arg[0] != '-' || arg == "--" {
+			break // This is where the flag package stops too.
+		}
+		args = args[1:]
+		if isGrepStyle(arg) {
 			newArgs = append(newArgs, arg[:2], arg[2:])
-		} else {
-			// Keep the argument as-is
-			newArgs = append(newArgs, arg)
+			continue
+		}
+		newArgs = append(newArgs, arg)
+		if takesNext(arg) && len(args) > 0 {
+			newArgs = append(newArgs, args[0])
+			args = args[1:]
 		}
 	}
 
-	os.Args = newArgs
+	os.Args = append(newArgs, args...)
+}
+
+// isGrepStyle tells whether an argument is a context flag together with its value, like -A123.
+func isGrepStyle(arg string) bool {
+	return len(arg) > 2 && arg[0] == '-' && strings.Contains("ABC", arg[1:2]) && strings.Trim(arg[2:], "0123456789") == ""
+}
+
+// takesNext tells whether the argument that follows this flag is its value. It
+// does not matter for flags that do not exist, as these are errors.
+func takesNext(arg string) bool {
+	name, _, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+	if hasValue {
+		return false
+	}
+	f := flag.Lookup(name)
+	if f == nil {
+		return true
+	}
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return !ok || !b.IsBoolFlag()
 }
 
 // parse is the "main" of out configuration code.
@@ -444,9 +473,6 @@ func parse() error {
 	if port == "" {
 		port = bashistPort
 	}
-
-	// Preprocess grep-style flags before parsing
-	preprocessGrepStyleFlags()
 
 	// Set flag vars and parse them
 	setParseFlags()

@@ -58,6 +58,16 @@ func TestPreprocessGrepStyleFlags(t *testing.T) {
 			expected: []string{"bashistdb", "-D5", "-E10", "test"},
 		},
 		{
+			name:     "The query stays as it is",
+			input:    []string{"bashistdb", "-A2", "grep", "-A5", "foo"},
+			expected: []string{"bashistdb", "-A", "2", "grep", "-A5", "foo"},
+		},
+		{
+			name:     "The query stays as it is after two dashes",
+			input:    []string{"bashistdb", "-B2", "--", "-A5"},
+			expected: []string{"bashistdb", "-B", "2", "--", "-A5"},
+		},
+		{
 			name:     "Empty args after program name",
 			input:    []string{"bashistdb"},
 			expected: []string{"bashistdb"},
@@ -81,5 +91,31 @@ func TestPreprocessGrepStyleFlags(t *testing.T) {
 				t.Errorf("preprocessGrepStyleFlags() got = %v, want %v", os.Args, tt.expected)
 			}
 		})
+	}
+}
+
+// Only the options tell which of the arguments are values and where the query starts.
+func TestGrepStyleFlagsAmongOthers(t *testing.T) {
+	for _, tt := range []struct {
+		args           []string
+		query, workdir string
+		after, before  int
+	}{
+		{args: []string{"grep", "-A5", "foo"}, query: "%grep -A5 foo%"},
+		{args: []string{"--", "-A5"}, query: "%-A5%"},
+		{args: []string{"-g", "ls", "-C3"}, query: "%ls -C3%"},
+		{args: []string{"-g", "-A5", "ls", "-C3"}, query: "%ls -C3%", after: 5},
+		{args: []string{"-workdir", "src", "-A5", "ls"}, query: "%ls%", workdir: "%src%", after: 5},
+		{args: []string{"--workdir=src", "-B7", "ls"}, query: "%ls%", workdir: "%src%", before: 7},
+		{args: []string{"-workdir", "-A5", "-B7", "ls"}, query: "%ls%", workdir: "%-A5%", before: 7},
+	} {
+		resetFlags(append([]string{"cmd"}, tt.args...)...)
+		QParams = QueryParams{}
+		if err := parse(); err != nil {
+			t.Fatalf("%q: %v", tt.args, err)
+		}
+		if QParams.Command != tt.query || QParams.Workdir != tt.workdir || QParams.AfterContent != tt.after || QParams.BeforeContent != tt.before {
+			t.Errorf("%q: got query %q, workdir %q, after %d, before %d", tt.args, QParams.Command, QParams.Workdir, QParams.AfterContent, QParams.BeforeContent)
+		}
 	}
 }

@@ -19,6 +19,7 @@ func TestHintAtOptionsInTheQuery(t *testing.T) {
 		{"git --format=json", empty, "--format=json"},
 		{"-f json git -g", len("[\n\n]"), "-g"},
 		{"-lastk 5 git -g", empty, "-g"},
+		{"git -A5", empty, "-A5"},
 		{"git -f json", some, ""},
 		{"-f json git", len("[\n\n]"), ""},
 		{"git commit --amend", empty, ""},

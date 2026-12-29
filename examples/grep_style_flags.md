@@ -30,4 +30,7 @@ The preprocessing happens transparently before flag parsing, converting:
 - `-B10` → `-B 10`
 - `-C3` → `-C 3`
 
+Only options are converted, and they go before the query: `bashistdb grep -A5 foo` searches
+for exactly that.
+
 This maintains backward compatibility while adding the convenience of grep-style syntax.
