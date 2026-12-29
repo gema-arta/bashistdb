@@ -18,8 +18,6 @@
 package network
 
 import (
-	"bufio"
-	"bytes"
 	"errors"
 	"os"
 
@@ -43,8 +41,7 @@ func keep(msg Message) error {
 		return err
 	}
 	defer func() { _ = outbox.Close() }()
-	r := bufio.NewReader(bytes.NewReader(msg.Payload))
-	_, err = outbox.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, msg.ExitCode)
+	_, err = store(outbox, msg)
 	return err
 }
 

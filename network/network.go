@@ -54,6 +54,8 @@ type Message struct {
 	ShellPID string
 	Workdir  string
 	ExitCode string // Empty if it is not known.
+	// FromPrompt tells what the prompt sends from other history; see database.AddFromPrompt.
+	FromPrompt bool
 	// ReplyKey is the key that a request brings along for its reply.
 	ReplyKey []byte
 	// Error marks a payload that is an error message rather than a result.
@@ -135,11 +137,13 @@ func ClientMode() error {
 		if err != nil {
 			return err
 		}
-		if err := database.CheckTimes(history); err != nil {
+		// Only the prompt sets it. For the first command, it is empty.
+		shellpid, fromPrompt := os.LookupEnv("BASHISTDB_PID")
+		if err := database.CheckTimes(history, fromPrompt); err != nil {
 			return err
 		}
 		msg := Message{Type: HISTORY, Payload: history, User: conf.User,
-			Hostname: conf.Hostname, ShellPID: os.Getenv("BASHISTDB_PID"),
+			Hostname: conf.Hostname, ShellPID: shellpid, FromPrompt: fromPrompt,
 			Workdir: os.Getenv("BASHISTDB_CWD"), ExitCode: os.Getenv("BASHISTDB_EXIT")}
 		reply, err := exchange(msg)
 		if err != nil {
@@ -230,6 +234,17 @@ func exchange(msg Message) (Message, error) {
 	return reply, nil
 }
 
+// store adds the history of a message to a database.
+func store(db database.Database, msg Message) (stats string, err error) {
+	add := db.AddFromBuffer
+	// Older clients do not tell, but only the prompt knows the shell.
+	if msg.FromPrompt || msg.ShellPID != "" {
+		add = db.AddFromPrompt
+	}
+	r := bufio.NewReader(bytes.NewReader(msg.Payload))
+	return add(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, msg.ExitCode)
+}
+
 // handleConn is the server code that handles clients (reads message type and performs relevant operation).
 // It calls trust once the client has proven to hold the key, and stops if that returns false.
 func handleConn(conn *visitor, trust func() bool) {
@@ -278,8 +293,7 @@ func handleConn(conn *visitor, trust func() bool) {
 		conf.Log.Info.Println("ERROR:", firstErr.Error())
 		output, failed = []byte(firstErr.Error()), true
 	case msg.Type == HISTORY:
-		r := bufio.NewReader(bytes.NewReader(msg.Payload))
-		res, err := db.AddFromBuffer(r, msg.User, msg.Hostname, msg.ShellPID, msg.Workdir, msg.ExitCode)
+		res, err := store(db, msg)
 		// Older clients would keep commands without times and send them forever.
 		if err != nil && !errors.Is(err, database.ErrNoTimes) {
 			conf.Log.Info.Println("ERROR:", err.Error())

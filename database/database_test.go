@@ -21,6 +21,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	l "log"
 	"net"
@@ -632,4 +633,35 @@ func TestNoWALOnNetworkFileSystems(t *testing.T) {
 	if got := journalMode(t, db); got != "delete" {
 		t.Errorf("the database should stay as others need it, got %s", got)
 	}
+}
+
+// The history command numbers its entries one by one. Any other line belongs to
+// a command, whatever it looks like.
+func TestAddFromPromptKeepsCommandsWhole(t *testing.T) {
+	db, cleanup := newTestDB(t)
+	defer cleanup()
+	const (
+		export = "cat <<E\nweb srv 2026-01-09T12:00:00+0000 started\n\n% u h   2026-01-09T12:00:00+0000 ls\nE"
+		old    = "cat <<E\n    3  2026-01-09T12:00:00+0000 rm x\n    4  2026-01-09T12:00:01+0000 rm y\nE"
+		in     = "    8  2026-01-10T12:00:00+0000 " + export + "\n    9  2026-01-10T12:00:01+0000 " + old + "\n   10  2026-01-10T12:00:02+0000 ls\n"
+	)
+	stats, err := db.AddFromPrompt(bufio.NewReader(strings.NewReader(in)), "user", "host", "42", "/", "0")
+	if want := "Processed 3 entries, successful 3, failed 0."; err != nil || stats != want {
+		t.Errorf("wanted %q, got %q, %v", want, stats, err)
+	}
+	for i, want := range []string{export, old, "ls"} {
+		expectQuery(t, db, "commands should be stored whole", conf.QueryParams{Type: conf.QUERY_ROW, Kappa: i + 1}, want)
+	}
+
+	// Without a time it is no entry, and neither is a line of it that has one.
+	for _, line := range []string{"web srv 2026-01-09T12:00:00+0000 started", "    1  2026-01-09T12:00:00+0000 rm x"} {
+		noTime := "   11  cat <<E\n" + line + "\nE\n"
+		if _, err := db.AddFromPrompt(bufio.NewReader(strings.NewReader(noTime)), "user", "host", "42", "/", "0"); !errors.Is(err, ErrNoTimes) {
+			t.Errorf("%q: wanted %v, got %v", noTime, ErrNoTimes, err)
+		}
+		if err := CheckTimes([]byte(noTime), true); !errors.Is(err, ErrNoTimes) {
+			t.Errorf("%q: wanted %v, got %v", noTime, ErrNoTimes, err)
+		}
+	}
+	expectQuery(t, db, "nothing else should be stored", conf.QueryParams{Type: conf.QUERY, Command: "%", Format: conf.FORMAT_ROWS}, "1,2,3")
 }

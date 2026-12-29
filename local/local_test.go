@@ -3,6 +3,7 @@ package local
 import (
 	"bufio"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,31 +114,41 @@ func TestHintIfOptionsFollowTheQuery(t *testing.T) {
 	}
 }
 
-// The prompt hands over what it knows about the command in the environment.
+// The prompt hands over what it knows about the command in the environment. The
+// first prompt of a terminal knows nothing: the command is of another terminal.
 func TestImportTakesWhatThePromptKnows(t *testing.T) {
-	setDB(t, "")
-	path := filepath.Join(t.TempDir(), "stdin")
-	if err := os.WriteFile(path, []byte("  1  2026-01-10T12:00:00+0000 make\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = f.Close() }()
-	stdin := os.Stdin
-	os.Stdin = f
-	defer func() { os.Stdin = stdin }()
-	t.Setenv("BASHISTDB_PID", "42")
-	t.Setenv("BASHISTDB_CWD", "/src")
-	t.Setenv("BASHISTDB_EXIT", "2")
-	conf.Operation, conf.User, conf.Hostname = conf.OP_IMPORT, "user", "host"
-	if err := Run(); err != nil {
-		t.Fatal(err)
-	}
-	export := all
-	export.Format = conf.FORMAT_EXPORT
-	if out, err := printed(t, export); err != nil || out != "%2 user host 42 %2Fsrc 2026-01-10T12:00:00+0000 make\n" {
-		t.Errorf("the entry should have pid, directory and exit code, got %q, %v", out, err)
+	// The rest of a command may look like the output of history or of our export.
+	const command = "cat <<E\nweb srv 2026-01-09T12:00:00+0000 started\n  7  2026-01-09T12:00:00+0000 rm x\nE"
+	for _, tt := range []struct{ pid, cwd, exit, want string }{
+		{"42", "/src", "2", "%2 user host 42 %2Fsrc 2026-01-10T12:00:00+0000 "},
+		{"", "", "", "% user host   2026-01-10T12:00:00+0000 "},
+	} {
+		setDB(t, "")
+		path := filepath.Join(t.TempDir(), "stdin")
+		if err := os.WriteFile(path, []byte("  1  2026-01-10T12:00:00+0000 "+command+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("BASHISTDB_PID", tt.pid)
+		t.Setenv("BASHISTDB_CWD", tt.cwd)
+		t.Setenv("BASHISTDB_EXIT", tt.exit)
+		conf.Operation, conf.User, conf.Hostname = conf.OP_IMPORT, "user", "host"
+		stdin := os.Stdin
+		os.Stdin = f
+		err = Run()
+		os.Stdin = stdin
+		_ = f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		export := all
+		export.Format = conf.FORMAT_EXPORT
+		want := tt.want + url.PathEscape(command) + "\n"
+		if out, err := printed(t, export); err != nil || out != want {
+			t.Errorf("the entry should be whole and have what the prompt knows.\nWanted: %q\nGot   : %q, %v", want, out, err)
+		}
 	}
 }

@@ -48,6 +48,7 @@ type entry struct {
 	user, host, command, shellpid, workdir string
 	exitcode                               string    // Empty if it is not known.
 	t                                      time.Time // In the time zone the command ran.
+	number                                 int       // In the output of the history command.
 }
 
 // scanEntry reads a row of a query for historyColumns.

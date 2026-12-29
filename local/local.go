@@ -58,10 +58,15 @@ func Run() error {
 	switch conf.Operation {
 	case conf.OP_IMPORT:
 		r := bufio.NewReader(os.Stdin)
-		shellpid := os.Getenv("BASHISTDB_PID")
+		// Only the prompt sets it. For the first command, it is empty.
+		shellpid, fromPrompt := os.LookupEnv("BASHISTDB_PID")
 		workdir := os.Getenv("BASHISTDB_CWD")
 		exitcode := os.Getenv("BASHISTDB_EXIT")
-		stats, err := db.AddFromBuffer(r, conf.User, conf.Hostname, shellpid, workdir, exitcode)
+		add := db.AddFromBuffer
+		if fromPrompt {
+			add = db.AddFromPrompt
+		}
+		stats, err := add(r, conf.User, conf.Hostname, shellpid, workdir, exitcode)
 		if errors.Is(err, database.ErrNoTimes) {
 			return err
 		}

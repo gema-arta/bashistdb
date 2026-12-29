@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -232,6 +233,12 @@ func TestAnnouncedSizeTakesNoMemory(t *testing.T) {
 // importHistory runs the client as the prompt does: with a line of history as stdin.
 func importHistory(t *testing.T, history, workdir string) error {
 	t.Helper()
+	return importFromShell(t, "42", history, workdir)
+}
+
+// importFromShell is importHistory for a prompt that tells this shell.
+func importFromShell(t *testing.T, shellpid, history, workdir string) error {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "stdin")
 	if err := os.WriteFile(path, []byte(history), 0600); err != nil {
 		t.Fatal(err)
@@ -243,7 +250,7 @@ func importHistory(t *testing.T, history, workdir string) error {
 	stdin := os.Stdin
 	os.Stdin = f
 	defer func() { os.Stdin = stdin; _ = f.Close() }()
-	t.Setenv("BASHISTDB_PID", "42")
+	t.Setenv("BASHISTDB_PID", shellpid)
 	t.Setenv("BASHISTDB_CWD", workdir)
 	conf.User, conf.Hostname, conf.Operation = "user", "host", conf.OP_IMPORT
 	return ClientMode()
@@ -553,5 +560,53 @@ func TestExitCodeReachesTheServer(t *testing.T) {
 	}
 	if want := "make 130, ls 0"; got != want {
 		t.Errorf("wanted %q, got %q", want, got)
+	}
+}
+
+// A line of a command that the prompt sends is no entry, whatever it looks like.
+func TestCommandOfThePromptStaysWhole(t *testing.T) {
+	const command = "cat <<E\nweb srv 2026-01-09T12:00:00+0000 started\n  7  2026-01-09T12:00:00+0000 rm x\nE"
+	history := func(second int) string {
+		return "  1  2026-01-10T12:00:0" + strconv.Itoa(second) + "+0000 " + command + "\n"
+	}
+	setServerDB(t)
+	conf.Outbox = filepath.Join(t.TempDir(), "outbox.sqlite3")
+	l, err := net.Listen("tcp", "127.0.0.1:0") // An address where nothing listens any more.
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Address = l.Addr().String()
+	_ = l.Close()
+	if err := importHistory(t, history(0), "/"); err == nil {
+		t.Fatal("the import should fail without a server")
+	}
+	startServer(t)
+	if err := importHistory(t, history(1), "/"); err != nil {
+		t.Fatal(err)
+	}
+	// Older clients tell only the shell.
+	if _, err := exchange(Message{Type: HISTORY, Payload: []byte(history(2)), User: "user", Hostname: "host", ShellPID: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	// The first prompt of a terminal does not know the shell of the command that it sends.
+	if err := importFromShell(t, "", history(3), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := db.Query(`SELECT user || '@' || host || ' ' || command FROM history ORDER BY datetime`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var got []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, s)
+	}
+	if want := slices.Repeat([]string{"user@host " + command}, 4); !slices.Equal(got, want) {
+		t.Errorf("the outbox, the client, an older one and a new terminal should each give a whole command, got %q", got)
 	}
 }

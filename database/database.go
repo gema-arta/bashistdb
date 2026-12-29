@@ -283,7 +283,7 @@ CREATE VIEW IF NOT EXISTS connections AS
 // A parseline parses history output lines of the following format:
 //
 //	LINENUM RFC3339_DATETIME COMMAND
-var parseLine = lazyregexp.New(`^ *[0-9]+\*? *([0-9T:+-]{24}) *(.*)`)
+var parseLine = lazyregexp.New(`^ *([0-9]+)\*? *([0-9T:+-]{24}) *(.*)`)
 
 // A parseExportLine parses export formatted output from older versions:
 //
@@ -314,8 +314,9 @@ func parseEntry(line string) (e entry, kind int) {
 	var datetime string
 	var err error
 	if args := parseLine().FindStringSubmatch(line); args != nil {
-		kind, datetime = historyLine, args[1]
-		e.command = args[2]
+		kind, datetime = historyLine, args[2]
+		e.number, _ = strconv.Atoi(args[1])
+		e.command = args[3]
 	} else if args := parseExportLineEsc().FindStringSubmatch(line); args != nil {
 		kind, datetime = exportLine, args[6]
 		e.exitcode = args[1]
@@ -370,7 +371,8 @@ var ErrNoTimes = errors.New("none of these commands has a time, so nothing was i
 	"try it in a terminal that was opened after `bashistdb -init`")
 
 // CheckTimes returns ErrNoTimes if nothing in the history can be imported.
-func CheckTimes(history []byte) error {
+// fromPrompt tells that it is for AddFromPrompt.
+func CheckTimes(history []byte, fromPrompt bool) error {
 	var err error
 	for line := range strings.Lines(string(history)) {
 		if _, kind := parseEntry(strings.TrimSuffix(line, "\n")); kind != otherLine {
@@ -378,6 +380,9 @@ func CheckTimes(history []byte) error {
 		}
 		if strings.TrimSpace(line) != "" {
 			err = ErrNoTimes
+		}
+		if fromPrompt {
+			break // The other lines belong to a command that has no time.
 		}
 	}
 	return err
@@ -394,6 +399,8 @@ func CheckTimes(history []byte) error {
 // the timestamp on its first line only; the lines that follow belong to that
 // command. Export entries do not continue that way: a line of an export that
 // matches no format may be a damaged entry as well as the rest of a command.
+// A line of a command that looks like an entry can not be told from one here;
+// see AddFromPrompt.
 //
 // Upon successful encounter it tries to store it to the database. It counts
 // the entries read and those failed to insert into the database —usually
@@ -403,6 +410,18 @@ func CheckTimes(history []byte) error {
 // If it fails, a part of a long import may be in the database already. It does
 // no harm to import the same entries again.
 func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir, exitcode string) (stats string, e error) {
+	return d.add(r, false, user, host, shellpid, workdir, exitcode)
+}
+
+// AddFromPrompt is AddFromBuffer for what the prompt sends: usually one command,
+// and always the output of the history command as it is. That numbers its entries
+// one by one, so any other line belongs to a command, even if it looks like an
+// entry. Input that people put together from files has no such order.
+func (d Database) AddFromPrompt(r *bufio.Reader, user, host, shellpid, workdir, exitcode string) (stats string, e error) {
+	return d.add(r, true, user, host, shellpid, workdir, exitcode)
+}
+
+func (d Database) add(r *bufio.Reader, fromPrompt bool, user, host, shellpid, workdir, exitcode string) (stats string, e error) {
 	conn, err := d.Conn(context.Background())
 	if err != nil {
 		return "", err
@@ -489,6 +508,9 @@ func (d Database) AddFromBuffer(r *bufio.Reader, user, host, shellpid, workdir, 
 		line = strings.TrimSuffix(line, "\n")
 
 		e, kind := parseEntry(line)
+		if next := collecting && kind == historyLine && e.number == open.number+1; fromPrompt && total > 0 && !next {
+			kind = otherLine
+		}
 		if kind != otherLine {
 			if err := flush(); err != nil {
 				return "", err
