@@ -4,6 +4,8 @@
 *.db
 bashistdb
 bashistdb-static
+bashistdb-pgo
+bashistdb.prof*
 CLAUDE.md
 TEST_REVIEW.md
 testdata/
