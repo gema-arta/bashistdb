@@ -78,7 +78,9 @@ func sqliteDSN(path string) string {
 	}
 	// Commands may be deleted for the secrets in them. SQLite would only mark
 	// their place in the file as free; secure_delete overwrites it.
-	return fmt.Sprintf("%s%s_busy_timeout=%d&_secure_delete=on", path, sep, busyTimeout.Milliseconds())
+	// database/sql gives a connection to one goroutine at a time, so SQLite does not
+	// have to lock it for every value it reads.
+	return fmt.Sprintf("%s%s_busy_timeout=%d&_secure_delete=on&_mutex=no", path, sep, busyTimeout.Milliseconds())
 }
 
 // onNetwork tells whether a file is on a network file system. Tests replace it.
