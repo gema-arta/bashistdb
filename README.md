@@ -48,14 +48,7 @@ If you are on a hardened machine, you may need instead:
     $ go install -ldflags '-s -w -extldflags=-fno-PIC' .
 
 A static program needs no libraries of the system, so it also runs on Alpine, on older
-distributions and in empty containers. To build one from source on Linux, install musl
-(`musl-tools` in Debian and Ubuntu) and run:
-
-    $ make static
-
-This makes `bashistdb-static`. For the lowmem version add `TAGS=lowmem`. With
-`STATIC_CC=gcc` the program uses glibc: it is 0.8MB larger then, but large imports take a fifth less time. Either way it
-finds hosts with `/etc/hosts` and DNS only, so names like `printer.local` may not work.
+distributions and in empty containers. See [Static build](#static-build).
 
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
@@ -263,6 +256,36 @@ to get a version of bashistdb that works on one message at a time and frees memo
 agressively, thus usually staying below 20MiB of RAM and occasionally rising shortly to
 about 45. Large imports need more in both versions. Performance wise this is sub-optimal but
 if you are on a low-end server it is necessary.
+
+### Static build ###
+
+The usual program needs the C library of the system: glibc, in a version that is not much
+older than where it was built. A static program has all it needs inside and runs on any
+Linux with the same kind of processor. To build one from source, install musl
+(`musl-tools` in Debian and Ubuntu) and run:
+
+    $ make static                  # makes ./bashistdb-static
+    $ make static TAGS=lowmem      # the lowmem version
+    $ make static STATIC_CC=gcc    # with glibc inside instead of musl
+
+In daily use all of them are equally fast. With musl large imports take 10 to 20% longer,
+with glibc the program is larger. These are the numbers of one x86-64 computer:
+
+|                                   | usual | static, musl | static, glibc |
+|-----------------------------------|------:|-------------:|--------------:|
+| Size of the program               | 6.4MB |        6.4MB |         7.2MB |
+| Storing a command from the prompt | 2.7ms |        2.5ms |         2.5ms |
+| Searching 200,000 commands        |  38ms |         41ms |          34ms |
+| Importing 200,000 commands        |  1.2s |         1.4s |          1.2s |
+| Memory for this import            |  64MB |         58MB |          63MB |
+
+A static program has some limits:
+
+- It is for Linux only. We test it on x86-64, not on arm64.
+- It finds hosts with `/etc/hosts` and DNS only. Names that the system knows from
+  elsewhere, like `printer.local`, may not work with `-r`. Use the address instead.
+- Updates of the system do not reach the C library inside. To get its fixes, build again.
+- It can not load extensions of SQLite. Bashistdb does not use any.
 
 CI/CD
 -----

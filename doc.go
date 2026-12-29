@@ -52,9 +52,10 @@ distributions and in empty containers. To build one from source on Linux, instal
 
 	$ make static
 
-This makes bashistdb-static. For the lowmem version add TAGS=lowmem. With
-STATIC_CC=gcc the program uses glibc: it is 0.8MB larger then, but large imports take a fifth less time. Either way it
-finds hosts with /etc/hosts and DNS only, so names like printer.local may not work.
+This makes bashistdb-static. Large imports take 10 to 20% longer with it, the rest is as
+fast as usual. It finds hosts with /etc/hosts and DNS only, so names like printer.local
+may not work. Updates of the system do not reach the C library inside: to get its fixes,
+build again. The README has more about it.
 
 Bashistdb needs your history to be timestamped in order to work. It understands
 the RFC3339 time format.
