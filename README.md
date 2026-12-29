@@ -371,15 +371,17 @@ CI/CD
 CI runs automatically on every push to `master` and on pull requests. It checks formatting,
 runs `go vet`, `golangci-lint`, `govulncheck`, and builds both standard and lowmem variants.
 The tests run with the race detector on Linux, macOS and Windows, for both variants.
-The Mac has an arm64 processor, the others x86-64. GitHub has few Macs to offer at the
-moment. So there is one job for macOS, and it is cancelled if it gets none within 15
-minutes. That fails the run, but it is not a failed test.
-One more job tests the standard variant with musl, in the image that the Dockerfile builds
-with. Only there `internal/cstring` is in use.
+The Mac has an arm64 processor, the others x86-64. One more job tests the standard variant
+with musl, in the image that the Dockerfile builds with. Only there `internal/cstring` is in
+use.
 
-Tagged releases (`v*`) have to pass the same tests first. They produce cross-platform
-binaries for Linux (amd64, arm64), macOS (amd64, arm64), and Windows (amd64) — each in
-standard and lowmem variants.
+The tests on macOS are a workflow of their own, because GitHub has few Macs to offer at the
+moment. If its job gets none within 15 minutes, it is cancelled. This does not fail CI, but
+the commit still gets a red mark. Nothing was tested then, so run it again later.
+
+Tagged releases (`v*`) have to pass all these tests first, those on macOS too. They produce
+cross-platform binaries for Linux (amd64, arm64), macOS (amd64, arm64), and Windows (amd64) —
+each in standard and lowmem variants.
 Binaries are published as GitHub Release assets.
 
 ### Docker ###

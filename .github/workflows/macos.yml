@@ -1,0 +1,39 @@
+name: macOS
+
+# Not a part of CI, because GitHub has too few Macs. A job that gets none within 15
+# minutes is cancelled, and that fails the run. continue-on-error does not help if the
+# job never starts.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_call: # Releases need these tests too.
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "1"
+
+jobs:
+  # One job for both variants needs only one Mac.
+  test:
+    name: macos-latest, both variants
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Test lowmem
+        if: ${{ !cancelled() }}
+        run: go test -race -tags=lowmem ./...

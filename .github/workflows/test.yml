@@ -1,7 +1,7 @@
 name: Test
 
 # The CI and Release workflows call this one, so that nothing is released that
-# does not pass the same tests.
+# does not pass the same tests. Those on macOS are in macos.yml.
 on:
   workflow_call:
 
@@ -13,18 +13,12 @@ env:
 
 jobs:
   test:
-    name: ${{ matrix.runner }}${{ matrix.tags && ', lowmem' }}${{ matrix.then && ', both variants' }}
+    name: ${{ matrix.runner }}${{ matrix.tags && ', lowmem' }}
     strategy:
       fail-fast: false # The other systems tell where else it fails.
       matrix:
         runner: [ubuntu-latest, windows-latest]
         tags: ["", lowmem]
-        # GitHub has too few Macs: a job that gets none within 15 minutes is cancelled,
-        # and that fails the run. So one job tests both variants.
-        include:
-          - runner: macos-latest
-            tags: ""
-            then: lowmem
 
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -39,10 +33,6 @@ jobs:
 
       - name: Test
         run: go test -race -tags=${{ matrix.tags }} ./...
-
-      - name: Test ${{ matrix.then }}
-        if: ${{ !cancelled() && matrix.then }}
-        run: go test -race -tags=${{ matrix.then }} ./...
 
   # With musl we use some functions for strings of our own, see internal/cstring. The
   # Docker image has them too, so this is the image where the Dockerfile builds it.

@@ -16,9 +16,12 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
+  test-macos:
+    uses: ./.github/workflows/macos.yml
+
   # Everything else needs the binaries, so nothing is published if a test fails.
   build-binaries:
-    needs: test
+    needs: [test, test-macos]
     strategy:
       matrix:
         include:
