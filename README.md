@@ -282,11 +282,32 @@ larger. These are the numbers of one x86-64 computer:
 
 A static program has some limits:
 
-- It is for Linux only. We tried it on x86-64, not on arm64, and CI does not build it.
+- It is for Linux only, and CI does not build it. We use it on x86-64. For other processors
+  see below.
 - It finds hosts with `/etc/hosts` and DNS only. Names that the system knows from
   elsewhere, like `printer.local`, may not work with `-r`. Use the address instead.
 - Updates of the system do not reach the C library inside. To get its fixes, build again.
 - It can not load extensions of SQLite. Bashistdb does not use any.
+
+For another processor tell Go which one and use a compiler for it, for example
+`gcc-aarch64-linux-gnu` in Debian and Ubuntu:
+
+    $ GOARCH=arm64 make static-glibc STATIC_CC=aarch64-linux-gnu-gcc
+
+We tried arm64, arm, 386, riscv64, ppc64le and s390x with clang 22 and glibc, and arm64 with
+musl. All tests of the database pass and the output is the same as on x86-64. But this was
+in an emulator (QEMU), so we can not tell how fast they are.
+
+Musl is slower because its functions for strings, like `strcspn` and `memcmp`, are simple. We
+looked for something better, but there is no clear choice:
+
+- uClibc-ng works too. It is slower than musl in searches and has to be built first.
+- dietlibc lacks what SQLite needs, so it does not compile.
+- LLVM libc is not complete yet, but it can replace parts of musl. With `libllvmlibc-22-dev`
+  of Debian, `CGO_LDFLAGS='-L/usr/lib/llvm-22/lib -lllvmlibc' make static` makes a program
+  that searches as fast as the usual one. All tests pass, but take it as an experiment.
+- mimalloc instead of the `malloc` of glibc saves about 5% in searches, but each start takes
+  0.4ms longer, and there is one for each command at the prompt.
 
 ### Build with clang ###
 
@@ -315,10 +336,17 @@ computer with clang 22 and 200,000 commands; clang 19 is about as fast:
 | The 20 most used commands         |           79ms |      81ms |      75ms |      77ms |     66ms |
 | Importing, processor time         |          1.13s |     1.23s |     1.16s |     1.13s |    1.05s |
 
-`-march=native` and ThinLTO were not faster than `-O3`.
+`-march=native` and ThinLTO were not faster than `-O3`. Without optimization (`-O0`) searches
+take more than twice as long. The lowmem version is as fast as the standard one here.
 
 Clang makes static programs too, about as fast as those of gcc. With glibc inside use
-`make static-glibc STATIC_CC=clang`. For musl, clang needs a wrapper like `musl-gcc`. The sources
+`make static-glibc STATIC_CC=clang`. After `make pgo` its profile helps here as well, and
+this was the fastest static program:
+
+    $ CGO_CFLAGS="-O2 -fprofile-use=$PWD/bashistdb.profdata -Wno-backend-plugin" \
+        make static-glibc STATIC_CC=clang
+
+ For musl, clang needs a wrapper like `musl-gcc`. The sources
 of musl have one, `musl-clang`, but Debian and Ubuntu do not package it. If you have it, use
 `make static STATIC_CC=musl-clang`.
 
@@ -330,8 +358,9 @@ clang 19 and 22 all tests pass and there are no reports:
     $ CC=clang CGO_CFLAGS=-fsanitize=undefined CGO_LDFLAGS=-fsanitize=undefined \
         go test -ldflags=-linkmode=external ./...
 
-Valgrind found no lost memory either when importing, searching and deleting. We tried all
-this on Linux with x86-64 only, and CI does none of it.
+This is also true for the lowmem version. Valgrind found no lost memory either when
+importing, searching and deleting. We tried all this on Linux with x86-64, and CI does none
+of it.
 
 CI/CD
 -----
